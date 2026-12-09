@@ -567,6 +567,41 @@ fn the_workspace_declares_the_docsrs_cfg() {
     assert!(check_cfg.contains(&"cfg(docsrs)"), "{check_cfg:?}");
 }
 
+/// Dependabot reads the workspace with a placeholder `src/main.rs` in every member, and cargo names that binary after
+/// the package: `examples`, a name cargo forbids, so the whole update failed (first public run, 2026-12-09). The
+/// examples crate turns automatic binaries off and lists every program in `src/bin/` instead.
+#[test]
+fn the_examples_crate_lists_every_program_and_infers_none() {
+    let examples = manifest("examples/Cargo.toml");
+    assert_eq!(
+        examples["package"]
+            .get("autobins")
+            .and_then(toml::Value::as_bool),
+        Some(false)
+    );
+    let mut listed: Vec<(String, String)> = examples["bin"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|bin| {
+            (
+                bin["name"].as_str().unwrap().to_owned(),
+                bin["path"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    listed.sort();
+    let mut programs: Vec<(String, String)> =
+        fs::read_dir(workspace_root().join("examples/src/bin"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter_map(|file| file.strip_suffix(".rs").map(str::to_owned))
+            .map(|stem| (stem.clone(), format!("src/bin/{stem}.rs")))
+            .collect();
+    programs.sort();
+    assert_eq!(listed, programs);
+}
+
 // The release check is tested on a synthetic tree, never on the repository's own text: the repository is unreleased
 // on every commit but the release commit, and these tests must pass on both. One test reads the real files, normalised
 // to a released state whatever state they are in, so a change of their format is still caught.

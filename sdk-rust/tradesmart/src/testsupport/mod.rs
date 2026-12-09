@@ -210,7 +210,14 @@ impl Environment for FakeEnv {
 pub(crate) fn test_env() -> FakeEnv {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let path = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+    // One `join` per part, so a Windows host gets `\` throughout: the SDK prints paths with the platform's separator,
+    // and a mixed `C:\...\token/token.json` here failed the first public CI run's path checks.
+    let path = |rel: &str| {
+        rel.split('/')
+            .fold(root.to_path_buf(), |path, part| path.join(part))
+            .to_string_lossy()
+            .into_owned()
+    };
     let vars = HashMap::from([
         ("TRADESMART_TOKEN_FILE".to_owned(), path("token/token.json")),
         ("HOME".to_owned(), path("home")),
@@ -227,6 +234,19 @@ pub(crate) fn test_env() -> FakeEnv {
         not_unicode: HashMap::new(),
         platform: Platform::host(),
         cwd,
+    }
+}
+
+/// The script-master cache folder [`test_env`] gives under `env`'s platform rules: `LOCALAPPDATA` on Windows,
+/// `XDG_CACHE_HOME` elsewhere (a test on the host's own rules expects the host's folder).
+pub(crate) fn cache_folder(env: &FakeEnv) -> PathBuf {
+    match env.platform {
+        Platform::Windows => env
+            .root()
+            .join("localappdata")
+            .join("tradesmart")
+            .join("Cache"),
+        Platform::Posix => env.root().join("cache").join("tradesmart"),
     }
 }
 

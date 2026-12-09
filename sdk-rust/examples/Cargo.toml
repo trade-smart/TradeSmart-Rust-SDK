@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
+# Every program is listed below: Dependabot reads the workspace with a placeholder src/main.rs, which cargo would name
+# `examples`, a binary name it forbids (a layout test checks the list against src/bin/).
+autobins = false
 description = "Runnable programs for the TradeSmart SDK for Rust. The user guide's code blocks are compiled here as doctests."
 
 # Not the workspace lints: an example prints, unwraps and reads its settings from the environment, as a user's
@@ -19,9 +22,65 @@ unsafe_code = "deny"
 testing = ["tradesmart/testing"]
 
 [[bin]]
+name = "account"
+path = "src/bin/account.rs"
+
+[[bin]]
+name = "analytics"
+path = "src/bin/analytics.rs"
+
+[[bin]]
+name = "blocking"
+path = "src/bin/blocking.rs"
+
+[[bin]]
+name = "graceful_shutdown"
+path = "src/bin/graceful_shutdown.rs"
+
+[[bin]]
+name = "greeks"
+path = "src/bin/greeks.rs"
+
+[[bin]]
+name = "gtt"
+path = "src/bin/gtt.rs"
+
+[[bin]]
+name = "live_option_chain"
+path = "src/bin/live_option_chain.rs"
+
+[[bin]]
+name = "login"
+path = "src/bin/login.rs"
+
+[[bin]]
+name = "oco"
+path = "src/bin/oco.rs"
+
+[[bin]]
 name = "offline_broker"
 path = "src/bin/offline_broker.rs"
 required-features = ["testing"]
+
+[[bin]]
+name = "place_and_cancel"
+path = "src/bin/place_and_cancel.rs"
+
+[[bin]]
+name = "several_accounts"
+path = "src/bin/several_accounts.rs"
+
+[[bin]]
+name = "sliced_order"
+path = "src/bin/sliced_order.rs"
+
+[[bin]]
+name = "stream_handlers"
+path = "src/bin/stream_handlers.rs"
+
+[[bin]]
+name = "stream_messages"
+path = "src/bin/stream_messages.rs"
 
 # A set of programs, never published, never a dependency of anything: its dependencies are free.
 [dependencies]

@@ -225,7 +225,7 @@ fn config() -> ClientConfig {
 async fn rig_with(options: StreamOptions, text: String) -> Rig {
     let http = Http::start(text).await;
     let env = test_env();
-    let folder = env.root().join("cache").join("tradesmart");
+    let folder = crate::testsupport::cache_folder(&env);
     let rest = MemoryTransport::new();
     let client = AsyncTradeSmart::with_deps(
         ID,
@@ -1203,7 +1203,7 @@ async fn a_stream_from_the_environment_builds_its_chains_from_its_own_script_mas
     let mut env = test_env();
     env.set("TRADESMART_CLIENT_ID", ID);
     env.set("TRADESMART_ACCESS_TOKEN", "synthetic-stream-token");
-    let folder = env.root().join("cache").join("tradesmart");
+    let folder = crate::testsupport::cache_folder(&env);
     let options = StreamOptions::default().config(ClientConfig {
         ws_url: ws.url(),
         script_master_base_url: http.base.clone(),

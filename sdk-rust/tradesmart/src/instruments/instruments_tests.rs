@@ -184,9 +184,8 @@ fn names(dir: &Path) -> Vec<String> {
 #[tokio::test]
 async fn download_writes_the_file_and_sidecar_into_the_cache_folder() {
     let srv = master_server("Tue, 10 Nov 2026 01:30:00 GMT").await;
-    let mut env = test_env();
-    env.set_platform(Platform::Posix);
-    let folder = env.root().join("cache").join("tradesmart");
+    let env = test_env();
+    let folder = crate::testsupport::cache_folder(&env);
     let client = client_in(env, &srv.base, ClientConfig::default());
     let path = client
         .download_instruments(Exchange::Nse, opts())
@@ -1210,6 +1209,11 @@ fn the_cache_folder() {
         ),
     ];
     for (name, setup, want) in cases {
+        // Posix rules take only a `/`-rooted XDG_CACHE_HOME, and a Windows host's temporary folder is `C:\...`: this
+        // one case needs a Linux or macOS host (CI's Docker, macOS and arm64 jobs run it).
+        if cfg!(windows) && name == "posix XDG_CACHE_HOME" {
+            continue;
+        }
         let mut env = test_env();
         let mut cfg = ClientConfig::default();
         setup(&mut env, &mut cfg);
