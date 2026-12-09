@@ -1,0 +1,31 @@
+[package]
+name = "tradesmart-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The `tradesmart` login command of the TradeSmart SDK for Rust: log in once a day and save the token for `from_env`."
+readme = "README.md"
+keywords = ["trading", "india", "nse", "login", "cli"]
+categories = ["command-line-utilities", "finance"]
+# The library's crates.io sidebar link (the same signup link, with the same tag).
+homepage = "https://signup.tradesmartonline.in/?utm_source=RustSDK&utm_medium=Organic&utm_campaign=SDK_Open_Demat&utm_content=registry_sidebar&channel=Organic&platform=web"
+# No [package.metadata.docs.rs]: the crate has a binary only (`doc = false` below), and docs.rs builds documentation
+# for library targets only; its crates.io page shows this README, and the command's documentation is the library's
+# `tradesmart::cli`.
+
+# The binary is `tradesmart` (`cargo install tradesmart-cli`, then `tradesmart login`). Its documentation is the
+# library's `tradesmart::cli` (a rustdoc page for the binary would share the library's `tradesmart/index.html`).
+[[bin]]
+name = "tradesmart"
+path = "src/main.rs"
+doc = false
+
+[lints]
+workspace = true
+
+# Exactly these two: the library's login command, and the runtime that waits for Ctrl+C.
+[dependencies]
+tradesmart = { path = "../tradesmart", version = "2.3.0", default-features = false, features = ["cli"] }
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "signal"] }

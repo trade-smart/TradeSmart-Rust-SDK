@@ -1,0 +1,44 @@
+# The live-order driver (specifications/live-driver.md, protocol 2): the child process the shared live-order harness
+# starts to make the matrix's state-changing calls with this SDK. Never published; not a default member, so it builds
+# only when named (`-p livedriver`). Its one seam into the library, the response tap, exists only in a build with
+# `--cfg tradesmart_livedriver`: build it with `sh scripts/build-livedriver.sh` (static, musl, copied to `bin/`) and test
+# it with `sh scripts/livedriver-test.sh`. Without that flag it still compiles (the workspace gates build every member),
+# and the driver refuses to start.
+[package]
+name = "livedriver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# The test-only offline program (`livedriver-offline`): the driver's protocol loop on an offline broker.
+offline = ["tradesmart/testing", "dep:tokio"]
+
+[dependencies]
+tradesmart = { path = "../tradesmart", features = ["blocking"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread"], optional = true }
+
+[dev-dependencies]
+tradesmart = { path = "../tradesmart", features = ["blocking", "testing"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+tempfile = "3.27.0"
+# An independent check that every stdout line is exactly one JSON object.
+serde_json = "1.0.157"
+
+[[bin]]
+name = "livedriver"
+path = "src/main.rs"
+
+[[bin]]
+name = "livedriver-offline"
+path = "src/bin/offline.rs"
+required-features = ["offline"]

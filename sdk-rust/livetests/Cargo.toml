@@ -1,0 +1,32 @@
+# The read-only live suite. Not a default member: it compiles only when named (`-p livetests`),
+# runs with `--test-threads=1` and holds an exclusive lock file for the whole run. It uses the public API only.
+[package]
+name = "livetests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "live"
+path = "tests/live.rs"
+# Its own main: the suite refuses to run without the opt-in, holds the lock, and prints a summary that counts skips.
+harness = false
+
+[[test]]
+name = "helpers"
+path = "tests/helpers.rs"
+
+[dev-dependencies]
+tradesmart = { path = "../tradesmart" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+serde_json = "1.0.157"
+tempfile = "3.27.0"
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }

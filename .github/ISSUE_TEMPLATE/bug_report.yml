@@ -1,0 +1,51 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste access tokens, secret keys, app keys, checksums or auth codes. Redact them.
+  - type: input
+    id: version
+    attributes:
+      label: SDK version (the crate tradesmart, or tradesmart-cli for the login command)
+      description: "`cargo tree -i tradesmart` shows the version your project builds with."
+      placeholder: "2.3.0"
+    validations:
+      required: true
+  - type: input
+    id: rust
+    attributes:
+      label: Rust version and operating system
+      description: The SDK supports Rust 1.85 and later (`rustc --version` shows it).
+      placeholder: "rustc 1.100.1 on Ubuntu 24.04"
+    validations:
+      required: true
+  - type: input
+    id: features
+    attributes:
+      label: Features and client
+      description: The crate features you turned on, and whether you use the async or the blocking client.
+      placeholder: "default features, AsyncTradeSmart"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: A minimal code sample using synthetic values.
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error output
+      description: Redact any credentials first.
+      render: text

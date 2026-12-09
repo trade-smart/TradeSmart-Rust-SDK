@@ -1,0 +1,19 @@
+[package]
+name = "genmodels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Generates the TradeSmart SDK's models, enums and stream messages from specifications/models.json."
+
+[lints]
+workspace = true
+
+# A development tool (never published, never a dependency of a user's program): its dependencies are free.
+[dependencies]
+prettyplease = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+syn = { version = "2", default-features = false, features = ["full", "parsing"] }

@@ -1,0 +1,8 @@
+# Clippy settings for the workspace (the lint levels themselves are in Cargo.toml's [workspace.lints]).
+
+# Types never held across an `.await` (lint `await_holding_invalid_type`): the offline broker's state lock is a
+# `MutexGuard` inside a wrapper, which `await_holding_lock` does not see. It exists only with the feature `testing`, so
+# a build without it would warn that the path is unreachable (`allow-invalid`); the lint was checked to fire on it.
+await-holding-invalid-types = [
+    { path = "tradesmart::testing::state::BookGuard", reason = "the offline broker's state lock: release it before an .await", allow-invalid = true },
+]

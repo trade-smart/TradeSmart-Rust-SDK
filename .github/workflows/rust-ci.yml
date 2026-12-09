@@ -1,0 +1,401 @@
+name: Rust CI
+
+# The Rust SDK's checks, in its public repository, where the Cargo workspace is sdk-rust/ (every run
+# step starts there). Linux runs the Docker gates a developer runs (the compose.yaml header and
+# CONTRIBUTING.md), split by gate group so each job fits its 30 minutes: `deps` (the only build
+# service with a network) fills the crate registry volume, then the test services run without a
+# network on the newest stable Rust (`lint`: format, clippy with all and with no features, every
+# feature alone, rustdoc, the docs.rs build, the Windows check build and clippy, the public API pin;
+# `test`: the tests, the doctests, the live suite's build and offline helpers, the live-order
+# driver's tap build, the examples, the login command, the package check and cargo deny;
+# `coverage`: the coverage floor from no earlier build; `bench`: the instruction-count benchmarks,
+# report-only here, since counts measured on a runner's CPU may differ from the baseline's) and on
+# Rust 1.85, the floor (`msrv`). The images are cached by the hash of the Dockerfile and compose.yaml,
+# the registry by Cargo.lock's, each group's build folder by all three.
+# Windows and macOS run the tests on the runner with the Dockerfile's exact stable Rust, installed
+# by rustup with no cache, on every push and pull request (the repository is public: macOS minutes
+# are free); Windows first runs, by exact name, the tests only Windows can prove (the owner-only
+# access list of the token file, the symbolic-link refusals, the busy login port, the Windows folder
+# rules) and fails when one did not run and pass, then lints with clippy natively (the Windows-only
+# code is compiled only there). A Linux arm64 runner runs the Greeks, analytics and conformance
+# tests natively (arm64's own libm). TRADESMART_TESTS_MUST_RUN=1 turns a test that cannot run (a
+# missing symbolic-link right, say) into a failure instead of an early return; it is set in the
+# Docker jobs (root in the container) and on the Windows tests run by name, never on a whole native
+# run, where the root-only tests (a file owned by another user) cannot run by design.
+# Every Monday (and by hand) three jobs run on their own: cargo deny's advisories with a fresh
+# advisory database, the tests against the newest compatible dependencies (the lock file updated in
+# the job only, never committed), and a resolution from scratch on Rust 1.85; on the schedule only
+# those run. Each job stops after 30 minutes. Nothing here sets a live-test variable or a
+# credential: CI runs the offline suite only.
+on:
+  pull_request:
+    paths:
+      - "sdk-rust/**"
+      - "specifications/**"
+      - "docs/**"
+      - "*.md" # README, CONTRIBUTING, SECURITY
+      - ".github/**"
+  push:
+    branches:
+      - main
+    tags:
+      - "v*" # a release tag runs every job (path filters do not apply to tags)
+    paths:
+      - "sdk-rust/**"
+      - "specifications/**"
+      - "docs/**"
+      - "*.md" # README, CONTRIBUTING, SECURITY
+      - ".github/**"
+  schedule:
+    - cron: "0 3 * * 1" # Mondays 03:00 UTC: the three weekly jobs only, on the default branch
+  workflow_dispatch: # manual run from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_TOOLCHAIN: "1.100.1"
+
+defaults:
+  run:
+    working-directory: sdk-rust
+
+jobs:
+  docker:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        gate:
+          - lint
+          - test
+          - coverage
+          - bench
+          - msrv
+    env:
+      # One compose project name, so the volumes below are the ones the services mount.
+      COMPOSE_PROJECT_NAME: tradesmart-rust
+      # The services run as root, where every test can run (compose.yaml sets it in them too).
+      TRADESMART_TESTS_MUST_RUN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Both images (dev, which deps also runs, and msrv), saved by the hash of the files that make
+      # them: building the dev image's pinned tools takes about a quarter of an hour.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.rust-images
+          key: rust-images-${{ hashFiles('sdk-rust/Dockerfile', 'sdk-rust/compose.yaml') }}
+      # The crate registry is a named volume with a fixed name (tradesmart-rust-cargo, compose.yaml);
+      # the build folders are this compose project's volumes (tradesmart-rust_target and
+      # tradesmart-rust_target-msrv). CI creates them first as bind mounts of runner folders, which
+      # actions/cache restores here and saves after the job. The coverage group starts from no
+      # earlier build (its floor is measured on a fresh build folder).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo-docker
+          key: rust-registry-${{ hashFiles('sdk-rust/Cargo.lock') }}
+          restore-keys: rust-registry-
+      - if: matrix.gate != 'coverage'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.target-docker
+          key: rust-target-${{ matrix.gate }}-${{ hashFiles('sdk-rust/Cargo.lock', 'sdk-rust/Dockerfile', 'sdk-rust/compose.yaml') }}
+          restore-keys: rust-target-${{ matrix.gate }}-
+      - name: Create the registry and build folder volumes
+        env:
+          GATE: ${{ matrix.gate }}
+        run: |
+          mkdir -p "$HOME/.cargo-docker" "$HOME/.target-docker"
+          docker volume create --driver local --opt type=none --opt o=bind --opt device="$HOME/.cargo-docker" tradesmart-rust-cargo
+          if [ "$GATE" = msrv ]; then volume=tradesmart-rust_target-msrv; else volume=tradesmart-rust_target; fi
+          if [ "$GATE" != coverage ]; then
+            docker volume create --driver local --opt type=none --opt o=bind --opt device="$HOME/.target-docker" "$volume"
+          fi
+      - name: Load the cached images, or build and save them
+        run: |
+          archive="$HOME/.rust-images/images.tar.zst"
+          if [ -f "$archive" ]; then
+            zstd -dc "$archive" | docker load
+          else
+            docker compose build deps msrv
+            mkdir -p "$HOME/.rust-images"
+            docker save $(docker compose config --images | awk '!seen[$0]++') | zstd -T0 -3 -o "$archive"
+          fi
+      # The only build service with a network: cargo fetch --locked.
+      - run: docker compose run --rm deps
+      # lint
+      - if: matrix.gate == 'lint'
+        run: docker compose run --rm dev sh -c "cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings && cargo hack --workspace --each-feature check --locked"
+      - if: matrix.gate == 'lint'
+        run: docker compose run --rm dev cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings
+      - if: matrix.gate == 'lint'
+        run: docker compose run --rm dev sh -c 'RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked'
+      - if: matrix.gate == 'lint'
+        run: docker compose run --rm dev sh -c 'RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo +nightly-2026-12-01 doc -p tradesmart --all-features --no-deps --locked' # the docs.rs build
+      - if: matrix.gate == 'lint'
+        run: docker compose run --rm dev sh scripts/cross-check.sh # Windows check build and clippy
+      - if: matrix.gate == 'lint'
+        run: docker compose run --rm dev sh scripts/api-check.sh # the public API against api/tradesmart.txt
+      # test
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev cargo test --workspace --exclude livetests --all-features --locked
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev cargo test -p tradesmart --doc --locked # the doctests without the testing feature
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev cargo check -p livetests --locked # the live suite builds; nothing live runs
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev cargo test -p livetests --locked --test helpers
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev cargo test -p livedriver --locked
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev sh scripts/livedriver-test.sh # the driver's tap build
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev cargo build -p examples --bins --locked
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev cargo run -p tradesmart-cli --locked -- token-path
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm dev sh scripts/package-check.sh # what the two .crate files hold
+      # Advisories, licences, bans and sources (needs a network, so `deps`).
+      - if: matrix.gate == 'test'
+        run: docker compose run --rm deps cargo deny check
+      # coverage
+      - if: matrix.gate == 'coverage'
+        run: docker compose run --rm dev sh scripts/cover-floor.sh
+      # bench: report-only. Instruction counts do not depend on speed, but may depend on the CPU's
+      # features (dependencies that pick code paths at run time); until a baseline recorded on this
+      # runner class matches, the step prints the comparison and warns, and the gate binds locally
+      # (run book, "Releasing the Rust SDK").
+      - if: matrix.gate == 'bench'
+        name: Instruction-count benchmarks (report-only on CI)
+        run: |
+          if docker compose run --rm dev sh scripts/bench-check.sh > bench.log 2>&1; then status=within; else status=outside; fi
+          cat bench.log
+          {
+            echo "### Instruction-count benchmarks: $status the baseline (report-only)"
+            echo '```'
+            cat bench.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = outside ]; then
+            echo "::warning::the instruction counts on this runner are outside the baseline (report-only on CI; the local gate binds)"
+          fi
+      # msrv: Rust 1.85, the floor (Cargo.toml's rust-version)
+      - if: matrix.gate == 'msrv'
+        run: docker compose run --rm msrv cargo test --workspace --exclude livetests --locked
+      - if: matrix.gate == 'msrv'
+        run: docker compose run --rm msrv cargo check -p tradesmart --no-default-features --locked
+
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - windows-latest
+          - macos-latest
+    name: test (${{ matrix.os }}, stable Rust)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Dockerfile's stable Rust, with no toolchain or build cache a pull request could write.
+      - name: Install the Dockerfile's stable Rust
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+      # The runner's Rust is the newest Rust the Dockerfile pins (its `FROM rust:<version>-bookworm@`
+      # lines): in this repository Dependabot may bump the Dockerfile alone, and this step then fails
+      # until RUST_TOOLCHAIN follows. Bash on every runner, Windows included, and no `sort` (on
+      # Windows, bash may find Windows' own sort.exe first): the newest version is found by comparing
+      # X.Y.Z numbers in the shell.
+      - name: The runner's Rust is the Dockerfile's
+        shell: bash
+        run: |
+          key() { major=${1%%.*}; rest=${1#*.}; minor=${rest%%.*}; patch=${rest#*.}; printf '%s' $((major * 1000000 + minor * 1000 + patch)); }
+          runner=$(rustc --version | tr -d '\r' | sed -n 's/^rustc \([0-9]*\.[0-9]*\.[0-9]*\) .*/\1/p')
+          pinned=
+          for version in $(sed -n 's/^FROM rust:\([0-9]*\.[0-9]*\.[0-9]*\)-bookworm@.*/\1/p' Dockerfile); do
+            if [ -z "$pinned" ] || [ "$(key "$version")" -gt "$(key "$pinned")" ]; then
+              pinned=$version
+            fi
+          done
+          if [ -z "$pinned" ] || [ "$runner" != "$pinned" ]; then
+            printf '::error::the runner has Rust %s, the Dockerfile pins Rust %s: set RUST_TOOLCHAIN to it\n' "$runner" "$pinned"
+            exit 1
+          fi
+          printf 'Rust %s, as the Dockerfile pins\n' "$runner"
+      - run: rustc --version --verbose
+      # The tests only Windows can prove, first and by exact name, with TRADESMART_TESTS_MUST_RUN=1
+      # (this step only): a test that cannot run there (no right to create a symbolic link, say)
+      # fails instead of returning early. Each must print "test <name> ... ok", and the counts must
+      # be exact, so this log proves they ran and passed.
+      - if: runner.os == 'Windows'
+        shell: bash
+        env:
+          TRADESMART_TESTS_MUST_RUN: "1"
+          WINDOWS_LIB_TESTS: >-
+            os::windows::tests::the_token_file_grants_only_the_current_user
+            os::windows::tests::a_temp_file_is_owner_only_from_its_creation
+            os::windows::tests::create_owner_only_refuses_an_existing_file
+            os::windows::tests::a_file_others_can_read_is_told_apart_from_an_owner_only_one
+            os::windows::tests::reading_a_file_others_can_read_warns_once
+            os::windows::tests::a_second_bind_of_an_exclusive_port_fails
+            token::keys::tests::a_link_to_another_environments_keys_is_refused
+            cli::cli_tests::logout_forget_one_client_refuses_a_link_to_another_environment
+            cli::cli_tests::login_refuses_a_link_to_another_environment_before_anything_else
+            cli::cli_tests::login_follows_a_link_to_any_other_name
+            cli::cli_tests::a_busy_port_opens_no_browser_and_asks_for_the_whole_redirect_url
+            token::tests::windows_defaults
+            instruments::instruments_tests::windows_rules_save_under_localappdata
+          WINDOWS_CLI_TESTS: >-
+            a_busy_port_asks_for_a_paste_without_a_browser
+        run: |
+          set -o pipefail
+          cargo test -p tradesmart --lib --all-features --locked -- --exact $WINDOWS_LIB_TESTS 2>&1 | tr -d '\r' | tee windows-lib.log
+          cargo test -p tradesmart --test cli_login --all-features --locked -- --exact $WINDOWS_CLI_TESTS 2>&1 | tr -d '\r' | tee windows-cli.log
+          check() {
+            log=$1; shift
+            expected=$#
+            for name in "$@"; do
+              if ! grep -qxF "test $name ... ok" "$log"; then
+                echo "::error::$name did not run and pass"
+                exit 1
+              fi
+            done
+            if ! grep -qF "test result: ok. $expected passed; 0 failed; 0 ignored;" "$log"; then
+              echo "::error::expected exactly $expected passed tests in $log"
+              exit 1
+            fi
+          }
+          check windows-lib.log $WINDOWS_LIB_TESTS
+          check windows-cli.log $WINDOWS_CLI_TESTS
+      # clippy natively on Windows: the Windows-only code (the access list's system calls in
+      # src/os/windows.rs, the console prompt) is compiled, and so linted, only here.
+      - if: runner.os == 'Windows'
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      # The whole offline suite, the conformance and Greeks vectors on this system's own libm.
+      - run: cargo test --workspace --exclude livetests --all-features --locked
+
+  # Linux arm64, natively: the Greeks, analytics and conformance vectors on arm64's libm (the
+  # floating-point results the vectors pin may differ by platform).
+  arm64:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    name: arm64 Greeks (Linux arm64, stable Rust)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup from Ubuntu's own packages if the runner image has none.
+      - name: Install the Dockerfile's stable Rust
+        shell: bash
+        run: |
+          if ! command -v rustup > /dev/null; then sudo apt-get update && sudo apt-get install -y --no-install-recommends rustup; fi
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+      - name: The runner's Rust is the Dockerfile's
+        shell: bash
+        run: |
+          key() { major=${1%%.*}; rest=${1#*.}; minor=${rest%%.*}; patch=${rest#*.}; printf '%s' $((major * 1000000 + minor * 1000 + patch)); }
+          runner=$(rustc --version | tr -d '\r' | sed -n 's/^rustc \([0-9]*\.[0-9]*\.[0-9]*\) .*/\1/p')
+          pinned=
+          for version in $(sed -n 's/^FROM rust:\([0-9]*\.[0-9]*\.[0-9]*\)-bookworm@.*/\1/p' Dockerfile); do
+            if [ -z "$pinned" ] || [ "$(key "$version")" -gt "$(key "$pinned")" ]; then
+              pinned=$version
+            fi
+          done
+          if [ -z "$pinned" ] || [ "$runner" != "$pinned" ]; then
+            printf '::error::the runner has Rust %s, the Dockerfile pins Rust %s: set RUST_TOOLCHAIN to it\n' "$runner" "$pinned"
+            exit 1
+          fi
+          printf 'Rust %s, as the Dockerfile pins\n' "$runner"
+      - run: |
+          cargo test -p tradesmart --lib --all-features --locked conformance:: greeks:: analytics::
+
+  # Weekly and by hand: advisories published since the last push, with the Dockerfile's pinned
+  # cargo-deny and a fresh advisory database (no cache). A red scheduled run is the owner's alert
+  # that an advisory affects a dependency. Two limits of GitHub's schedule: it pauses a public
+  # repository's scheduled workflows after 60 days without repository activity (re-enable the
+  # workflow in the Actions tab, or run it by hand), and it emails a failed scheduled run only to
+  # the account that last changed the cron line.
+  advisories:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: tradesmart-rust-advisories
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose build deps
+      - run: docker compose run --rm deps cargo deny check advisories
+
+  # Weekly and by hand: a program that depends on the SDK resolves the newest compatible versions,
+  # not this lock file. This job updates the lock in the job only (it is never committed: the job
+  # cannot write to the repository) and runs the offline suite against it on the stable Rust.
+  latest-deps:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Dockerfile's stable Rust
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+      - name: The runner's Rust is the Dockerfile's
+        shell: bash
+        run: |
+          key() { major=${1%%.*}; rest=${1#*.}; minor=${rest%%.*}; patch=${rest#*.}; printf '%s' $((major * 1000000 + minor * 1000 + patch)); }
+          runner=$(rustc --version | tr -d '\r' | sed -n 's/^rustc \([0-9]*\.[0-9]*\.[0-9]*\) .*/\1/p')
+          pinned=
+          for version in $(sed -n 's/^FROM rust:\([0-9]*\.[0-9]*\.[0-9]*\)-bookworm@.*/\1/p' Dockerfile); do
+            if [ -z "$pinned" ] || [ "$(key "$version")" -gt "$(key "$pinned")" ]; then
+              pinned=$version
+            fi
+          done
+          if [ -z "$pinned" ] || [ "$runner" != "$pinned" ]; then
+            printf '::error::the runner has Rust %s, the Dockerfile pins Rust %s: set RUST_TOOLCHAIN to it\n' "$runner" "$pinned"
+            exit 1
+          fi
+          printf 'Rust %s, as the Dockerfile pins\n' "$runner"
+      - run: cargo update
+      - run: cargo test --workspace --exclude livetests --all-features
+
+  # Weekly and by hand: a user on Rust 1.85 with a project whose resolver is not MSRV-aware (an
+  # edition-2021 project, say) resolves without this lock file. This job deletes the lock, resolves
+  # from scratch preferring versions that support 1.85, and runs the floor lines on 1.85.
+  msrv-fresh:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MSRV: "1.85.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$MSRV" --profile minimal --no-self-update
+      - name: Resolve from scratch on the minimum supported Rust and run the floor lines
+        run: |
+          rm Cargo.lock
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +"$MSRV" generate-lockfile
+          cargo +"$MSRV" test --workspace --exclude livetests
+          cargo +"$MSRV" check -p tradesmart --no-default-features

@@ -1,0 +1,37 @@
+[package]
+name = "examples"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Runnable programs for the TradeSmart SDK for Rust. The user guide's code blocks are compiled here as doctests."
+
+# Not the workspace lints: an example prints, unwraps and reads its settings from the environment, as a user's
+# program does. Every other lint stays on (clippy -D warnings runs over these programs too).
+[lints.rust]
+unsafe_code = "deny"
+
+# The offline broker example needs the library's `testing` feature, so this crate has the same feature, off by default:
+# a plain build of the examples never pulls in the broker's HTTP server side.
+[features]
+testing = ["tradesmart/testing"]
+
+[[bin]]
+name = "offline_broker"
+path = "src/bin/offline_broker.rs"
+required-features = ["testing"]
+
+# A set of programs, never published, never a dependency of anything: its dependencies are free.
+[dependencies]
+tradesmart = { path = "../tradesmart" }
+# Exactly the install line of the README and the getting-started page (`cargo add tokio --features
+# macros,rt-multi-thread,signal`): the guide's programs build with what it tells a user to add.
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+futures-util ={ version = "0.3.34", default-features = false, features = ["std"] }
+
+# Used only by the guide's logging page, which is compiled as a doctest.
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

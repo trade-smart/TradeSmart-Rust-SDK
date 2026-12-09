@@ -1,0 +1,112 @@
+[package]
+name = "tradesmart"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "SDK for the TradeSmart API V2 (REST and WebSocket)."
+readme = "README.md"
+keywords = ["trading", "broker-api", "india", "nse", "websocket"]
+categories = ["api-bindings", "asynchronous", "finance"]
+# Tests that read outside the crate (the workspace, `specifications/`) stay out of the published package. The
+# published crate's own unit tests therefore do not compile on their own: the conformance tests (`src/conformance/`,
+# left out here) read the workspace's specifications. The library itself builds from the package.
+exclude = [
+    "tests/layout.rs",
+    "tests/live_scan.rs",
+    "tests/livedriver_scan.rs",
+    "tests/no_float.rs",
+    "tests/public_text.rs",
+    "src/conformance/",
+]
+# The crates.io sidebar link; its tag is checked against the one constant in src/signup.rs.
+homepage = "https://signup.tradesmartonline.in/?utm_source=RustSDK&utm_medium=Organic&utm_campaign=SDK_Open_Demat&utm_content=registry_sidebar&channel=Organic&platform=web"
+
+# docs.rs documents every feature, with `--cfg docsrs` so each feature-gated item shows the feature it needs (see the
+# crate attribute in src/lib.rs); scripts/package-check.sh rehearses this build with the image's pinned nightly.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+default = ["blocking"]
+# The blocking client runs its private runtime with one worker thread.
+blocking = ["tokio/rt-multi-thread"]
+# The offline broker (`tradesmart::testing`): a loopback HTTP server, so hyper's server side.
+testing = ["hyper/server"]
+# The login command (`tradesmart::cli`): its loopback redirect server, and on Windows the console echo switch and the
+# redirect port's exclusive use (WinSock).
+cli = ["hyper/server", "windows-sys/Win32_System_Console", "windows-sys/Win32_Networking_WinSock"]
+
+[lints]
+workspace = true
+
+[dependencies]
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "time", "sync", "io-util"] }
+hyper = { version = "1.13.1", default-features = false, features = ["http1", "client"] }
+http = { version = "1.6.0", default-features = false, features = ["std"] }
+http-body-util = { version = "0.1.5", default-features = false }
+bytes = { version = "1.12.2", default-features = false, features = ["std"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+rustls-platform-verifier = { version = "0.7.1", default-features = false }
+ring = { version = "0.17.14", default-features = false, features = ["alloc"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+futures-core = { version = "0.3.34", default-features = false, features = ["std"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+# The stream checks whether the program's `log` logger takes the WebSocket library's TRACE frame records (which
+# carry the connect frame's token) and warns once; `log` is already in the tree through tungstenite.
+log = { version = "0.4.35", default-features = false }
+# 7.3.0 is the newest zip that builds on the MSRV (1.85); 8.x and 9.x need Rust 1.88 or newer.
+zip = { version = "7.3.0", default-features = false, features = ["deflate"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2.191", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[dev-dependencies]
+# Dev-only: a dev-dependency feature never reaches users.
+# The model generator: a test regenerates the models in memory and compares them with the committed files.
+genmodels = { path = "../genmodels" }
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["arbitrary_precision"] }
+# Test TLS certificates are generated in the test (never a committed key); ring, as the library uses.
+rcgen = { version = "0.14.7", default-features = false, features = ["crypto", "ring"] }
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "test-util", "net", "time", "sync", "io-util"] }
+toml = "1.2.3"
+# Reads the library sources in tests/no_float.rs (no float in a public price, money or volume type).
+syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
+# Captures the SDK's tracing events into a buffer in the logging tests.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+
+# The benchmarks (`sh scripts/bench-check.sh`). Their harnesses need a newer Rust than the MSRV, so they
+# are dependencies only of a build with `--cfg tradesmart_bench` (the script sets it through RUSTFLAGS); without it
+# each bench target compiles to an empty `main`. `gungraun` must equal the image's `gungraun-runner` (Dockerfile).
+[target.'cfg(tradesmart_bench)'.dev-dependencies]
+gungraun = "=0.20.1"
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+# The loopback server of the wall-clock round trip.
+hyper = { version = "1.13.1", features = ["http1", "client", "server"] }
+
+[[bench]]
+name = "instructions"
+harness = false
+
+[[bench]]
+name = "wallclock"
+harness = false
+
+# The login command's end-to-end tests run only with its feature.
+[[test]]
+name = "cli_login"
+required-features = ["cli"]

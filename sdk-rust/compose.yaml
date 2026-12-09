@@ -1,0 +1,155 @@
+# Run every development command in Docker; nothing is installed on the host.
+#   docker compose build                                         # once / after Dockerfile changes
+#   docker compose run --rm deps                                 # once / after Cargo.toml or Cargo.lock changes (fills the registry)
+#   docker compose run --rm dev sh -c "cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings && cargo hack --workspace --each-feature check --locked"
+#   docker compose run --rm dev cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings   # the same lints, no feature on
+#   docker compose run --rm dev cargo test --workspace --exclude livetests --all-features --locked
+#   docker compose run --rm dev cargo test -p tradesmart --doc --locked  # the crate's doctests, the package alone
+#   docker compose run --rm dev cargo check -p livetests --locked         # the live suite compiles; it runs only in `live`
+#   docker compose run --rm dev cargo test -p livetests --locked --test helpers   # its offline helper tests
+#   docker compose run --rm dev sh -c 'RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked'
+#   docker compose run --rm dev sh -c 'RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo +nightly-2026-12-01 doc -p tradesmart --all-features --no-deps --locked'   # as docs.rs builds it
+#   docker compose run --rm dev sh scripts/cross-check.sh        # Windows (x86_64-pc-windows-gnu) check build and clippy
+#   docker compose run --rm dev sh scripts/package-check.sh      # both .crate files built, verified and their contents checked
+#   docker compose run --rm deps sh scripts/package-check.sh --release   # release gate: adds the release check and cargo publish --dry-run
+#   docker compose run --rm dev sh scripts/releasecheck.sh 2.3.0   # release gate: versions agree, CHANGELOG dated, no "unreleased"
+#   docker compose run --rm dev sh scripts/api-check.sh          # the public API against api/tradesmart.txt (--update rewrites it)
+#   docker compose run --rm dev sh scripts/cover-floor.sh         # tests + line coverage, with the floor
+#   docker compose run --rm dev sh scripts/bench-check.sh        # instruction-count benchmarks
+#   docker compose run --rm msrv cargo test --workspace --exclude livetests --locked   # MSRV 1.85
+#   docker compose run --rm msrv cargo check -p tradesmart --no-default-features --locked
+#   docker compose run --rm deps cargo deny check                # advisories, licences, bans, sources (needs network)
+#   docker compose run --rm -e TRADESMART_LIVE_TESTS=1 live      # opt-in read-only live suite
+#   docker compose run --rm --service-ports login --client-id <ID>   # browser login (tradesmart login), saved for every SDK
+#   docker compose run --rm dev cargo run -p tradesmart-cli --locked -- token-path   # the login command builds and runs
+#   docker compose run --rm dev sh scripts/livedriver-test.sh    # every gate level: the live-order driver's tap build (lints, lib, driver)
+#   docker compose run --rm dev sh scripts/build-livedriver.sh   # the driver's static binaries, copied to bin/ (git-ignored)
+# Parallel worktrees: set COMPOSE_PROJECT_NAME=<name> per worktree. The cargo registry volume has a fixed name and is
+# shared by every worktree (cargo locks it); the build folder volumes are per compose project, so two worktrees never
+# share a build, and the images are tagged per project too (a Dockerfile change in one worktree never replaces
+# the image another worktree runs). CARGO_BUILD_JOBS passes through from the host when set.
+# Only `deps`, `live` and `login` have a network; `dev` and `msrv` run with `network_mode: none` (loopback still
+# works), read crates only from the registry volume that `deps` fills, and never change Cargo.lock. Only `live`
+# receives the credential and opt-in variables and the saved-login volume, and only `login` the login variables and
+# that volume: no gate run ever sees a token or a login.
+
+# Variables passed through from the host to the `live` service only, when set there (a key without a value): exactly
+# what the read-only live suite reads (its opt-in, and the login `from_env` reads). The suite runs against production
+# only and places no order, so no order, mock-session, UAT or environment-selection variable is passed; the live-order
+# driver is run by the shared live-order harness's own compose file, never through this service.
+x-live-env: &live-env
+  - CARGO_BUILD_JOBS
+  - CARGO_NET_OFFLINE=true
+  - TRADESMART_LIVE_TESTS
+  - TRADESMART_CLIENT_ID
+  - TRADESMART_ACCESS_TOKEN
+  - TRADESMART_APP_KEY
+  - TRADESMART_SECRET_KEY
+  - TRADESMART_TOKEN_FILE
+
+# The test services: no network, crates only from the registry volume, no credential, opt-in or login variable (the
+# tests build their own isolated environment).
+x-test-env: &test-env
+  - CARGO_BUILD_JOBS
+  - CARGO_NET_OFFLINE=true
+  # These services have no network: the test that proves an outbound connection fails runs only here.
+  - TRADESMART_SANDBOX_CHECK=1
+  # A test that cannot run here (no symbolic links, not root, login variables set) fails instead of returning.
+  - TRADESMART_TESTS_MUST_RUN=1
+
+x-rust: &rust
+  build:
+    context: .
+    target: dev
+    args:
+      RUST: "1.100.1"
+  image: tradesmart-rust-dev-${COMPOSE_PROJECT_NAME:-sdk-rust}:1.100.1
+  working_dir: /repo/sdk-rust
+  volumes:
+    # The repository: tests find specifications/ in the first parent folder that holds it.
+    - ..:/repo
+    # The cargo registry (filled by `deps`), one for every worktree; and this compose project's build folder.
+    - cargo:/cargo
+    - target:/target
+
+services:
+  # Fills the registry volume (with network): `cargo fetch --locked`. Also runs cargo deny:
+  #   docker compose run --rm deps cargo deny check
+  deps:
+    <<: *rust
+    environment:
+      - CARGO_BUILD_JOBS
+    command: ["cargo", "fetch", "--locked"]
+
+  # The main development service (format, lint, tests with coverage, docs, cross check, API pin).
+  dev:
+    <<: *rust
+    network_mode: none
+    environment: *test-env
+
+  # The floor (Cargo.toml's rust-version), with its own build folder.
+  msrv:
+    build:
+      context: .
+      target: msrv
+    image: tradesmart-rust-dev-${COMPOSE_PROJECT_NAME:-sdk-rust}:msrv-1.85.0
+    working_dir: /repo/sdk-rust
+    volumes:
+      - ..:/repo
+      - cargo:/cargo
+      - target-msrv:/target
+    network_mode: none
+    environment: *test-env
+    # `docker compose run --rm msrv` runs both floor checks: the tests (the live suite left out) and the library
+    # without its default features.
+    command:
+      - sh
+      - -c
+      - cargo test --workspace --exclude livetests --locked && cargo check -p tradesmart --no-default-features --locked
+
+  # The read-only live suite: the only test service with a network, and the only one with the credential variables
+  # and the saved login.
+  live:
+    <<: *rust
+    volumes:
+      - ..:/repo
+      - cargo:/cargo
+      - target:/target
+      # Saved login, shared with the other SDKs' compose projects (same volume, same folder as Python's).
+      - tradesmart-login:/root/.config/tradesmart
+    environment: *live-env
+    # Only the live cases: the offline helper tests run in the no-network gate and must never reach a real server.
+    command: ["cargo", "test", "-p", "livetests", "--locked", "--test", "live", "--", "--test-threads=1"]
+
+  # The browser login (the tradesmart command) with an automatic redirect, saved in the shared login volume:
+  #   docker compose run --rm --service-ports login --client-id <ID>
+  # The port is published on the host's loopback only (never 0.0.0.0); the redirect URL registered with TradeSmart
+  # stays http://127.0.0.1:8080/callback. Remove the login with
+  #   docker compose run --rm --entrypoint cargo login run -p tradesmart-cli --locked -- logout
+  login:
+    <<: *rust
+    volumes:
+      - ..:/repo
+      - cargo:/cargo
+      - target:/target
+      - tradesmart-login:/root/.config/tradesmart
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      - CARGO_BUILD_JOBS
+      - CARGO_NET_OFFLINE=true
+      - TRADESMART_CLIENT_ID
+      - TRADESMART_APP_KEY
+      - TRADESMART_SECRET_KEY
+    entrypoint: ["cargo", "run", "-p", "tradesmart-cli", "--locked", "--", "login", "--listen-host", "0.0.0.0"]
+
+volumes:
+  # One registry for every worktree (a fixed name; cargo locks it).
+  cargo:
+    name: tradesmart-rust-cargo
+  # Per compose project (per worktree, set with COMPOSE_PROJECT_NAME): never shared between worktrees.
+  target:
+  target-msrv:
+  # Same volume as sdk-python's compose project, so one login serves every SDK.
+  tradesmart-login:
+    name: sdk-python_tradesmart-login

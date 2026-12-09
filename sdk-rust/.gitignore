@@ -1,0 +1,11 @@
+# Rust build and test output (anchored to sdk-rust/).
+/target/
+/bin/
+/coverage/
+/.live-results/
+
+# Secrets / local config: never commit credentials
+.env
+.env.*
+*.secret
+*credentials*.json

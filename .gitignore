@@ -1,0 +1,20 @@
+# Rust build output (any depth) and the SDK's own build and test output (sdk-rust/.gitignore
+# anchors the same entries to that folder)
+target/
+/sdk-rust/bin/
+/sdk-rust/coverage/
+
+# Observations recorded by the live tests
+.live-results/
+
+# Secrets / local config: never commit credentials
+.env
+.env.*
+*.secret
+*credentials*.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

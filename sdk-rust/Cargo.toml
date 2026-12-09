@@ -1,0 +1,42 @@
+# TradeSmart SDK for Rust: the workspace (the library, the login command, the model generator, the examples and the
+# read-only live suite and the live-order driver). default-members leaves out livetests and livedriver: they build
+# only on request.
+[workspace]
+resolver = "3"
+members = ["tradesmart", "tradesmart-cli", "genmodels", "examples", "livetests", "livedriver"]
+default-members = ["tradesmart", "tradesmart-cli", "genmodels", "examples"]
+
+[workspace.package]
+version = "2.3.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/trade-smart/TradeSmart-Rust-SDK"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "deny"
+# `tradesmart_bench`: the benchmark build only (scripts/bench-check.sh sets it), never a user's build.
+# `tradesmart_livedriver`: the live-order driver's build only (scripts/build-livedriver.sh and
+# scripts/livedriver-test.sh set it), never a user's build.
+# `docsrs`: the docs.rs build (`--cfg docsrs`, src/lib.rs), declared so no Rust version warns about it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tradesmart_bench)", "cfg(tradesmart_livedriver)", "cfg(docsrs)"] }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+dbg_macro = "deny"
+await_holding_lock = "deny"
+float_arithmetic = "deny"
+# `unsafe` (allowed only in tradesmart/src/os/ and the allocation budgets' allocator, tests/unsafe_confined.rs): every
+# block carries a `// SAFETY:` comment and holds one unsafe operation.
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

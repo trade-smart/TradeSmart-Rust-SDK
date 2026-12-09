@@ -1,0 +1,11 @@
+# Instruction counts of tradesmart/benches/instructions.rs (scripts/bench-check.sh --update).
+# One line per benchmark: <function>/<bench id> <instructions>.
+classify_place_order_reply/ok 8297
+decode/depth_feed 37041
+decode/order_update 122816
+decode/touchline_feed 16521
+encode_place_order_body/limit 13953
+hand_off_one/on_message_and_on_touchline 11744
+hand_off_one/on_touchline 9179
+place_order_call/limit 34642
+reader_frame/touchline_feed 34152

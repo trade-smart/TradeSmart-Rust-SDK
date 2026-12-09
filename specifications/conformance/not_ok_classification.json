@@ -1,0 +1,1536 @@
+{
+  "cases": [
+    {
+      "expected": {
+        "emsg": "Session Expired : Invalid Session Key",
+        "error": "AuthenticationError",
+        "message": "Limits failed: Session Expired : Invalid Session Key"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Session Expired : Invalid Session Key\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 401,
+        "state_changing": false
+      },
+      "name": "http_401_not_ok"
+    },
+    {
+      "expected": {
+        "emsg": "Unauthorized",
+        "error": "AuthenticationError",
+        "message": "Limits failed: Unauthorized"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Unauthorized\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 401,
+        "state_changing": false
+      },
+      "name": "http_401_plain_message"
+    },
+    {
+      "expected": {
+        "emsg": "Forbidden",
+        "error": "AuthenticationError",
+        "message": "Limits failed: Forbidden"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Forbidden\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 403,
+        "state_changing": false
+      },
+      "name": "http_403_not_ok"
+    },
+    {
+      "expected": {
+        "emsg": "Not found",
+        "error": "NotFoundError",
+        "message": "Limits failed: Not found"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Not found\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 404,
+        "state_changing": false
+      },
+      "name": "http_404_not_ok"
+    },
+    {
+      "expected": {
+        "emsg": "Too many requests",
+        "error": "RateLimitError",
+        "message": "Limits failed: Too many requests"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Too many requests\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 429,
+        "state_changing": false
+      },
+      "name": "http_429_not_ok"
+    },
+    {
+      "expected": {
+        "emsg": "Internal error",
+        "error": "ServerError",
+        "message": "Limits failed: Internal error"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Internal error\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 500,
+        "state_changing": false
+      },
+      "name": "http_500_not_ok_read"
+    },
+    {
+      "expected": {
+        "emsg": "Unavailable",
+        "error": "ServerError",
+        "message": "Limits failed: Unavailable"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Unavailable\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 503,
+        "state_changing": false
+      },
+      "name": "http_503_not_ok_read"
+    },
+    {
+      "expected": {
+        "emsg": "RMS",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: RMS"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RMS\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 500,
+        "state_changing": true
+      },
+      "name": "http_500_not_ok_state_changing_is_a_definitive_rejection"
+    },
+    {
+      "expected": {
+        "emsg": "Session Expired : Invalid Session Key",
+        "error": "AuthenticationError",
+        "message": "Limits failed: Session Expired : Invalid Session Key"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Session Expired : Invalid Session Key\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "http_200_session_expired"
+    },
+    {
+      "expected": {
+        "emsg": "Invalid Access Token",
+        "error": "AuthenticationError",
+        "message": "Limits failed: Invalid Access Token"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Invalid Access Token\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "http_200_invalid_access_token"
+    },
+    {
+      "expected": {
+        "emsg": "invalid session key",
+        "error": "AuthenticationError",
+        "message": "Limits failed: invalid session key"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"invalid session key\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "http_200_invalid_session_lowercase"
+    },
+    {
+      "expected": {
+        "emsg": "INVALID USER ID",
+        "error": "AuthenticationError",
+        "message": "Limits failed: INVALID USER ID"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"INVALID USER ID\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "http_200_invalid_user_id_uppercase"
+    },
+    {
+      "expected": {
+        "emsg": "Invalid Acct Id",
+        "error": "AuthenticationError",
+        "message": "Limits failed: Invalid Acct Id"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Invalid Acct Id\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "http_200_invalid_acct_id"
+    },
+    {
+      "expected": {
+        "emsg": "Session Expired",
+        "error": "AuthenticationError",
+        "message": "Limits failed: Session Expired"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Session Expired\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 400,
+        "state_changing": false
+      },
+      "name": "http_400_session_expired"
+    },
+    {
+      "expected": {
+        "emsg": "Session Expired",
+        "error": "AuthenticationError",
+        "message": "PlaceOrder failed: Session Expired"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Session Expired\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "http_200_session_expired_on_state_changing"
+    },
+    {
+      "expected": {
+        "emsg": "Invalid Input : Missing uid",
+        "error": "APIError",
+        "message": "Limits failed: Invalid Input : Missing uid"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Invalid Input : Missing uid\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "http_200_plain_not_ok_read"
+    },
+    {
+      "expected": {
+        "emsg": "Bad request",
+        "error": "APIError",
+        "message": "Limits failed: Bad request"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Bad request\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 400,
+        "state_changing": false
+      },
+      "name": "http_400_plain_not_ok_read"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "APIError",
+        "message": "Limits failed (no error message from the server)"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "http_200_not_ok_without_emsg"
+    },
+    {
+      "expected": {
+        "returns": []
+      },
+      "input": {
+        "allow_empty": true,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"no data\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "no_data_on_list_endpoint_is_an_empty_list"
+    },
+    {
+      "expected": {
+        "returns": []
+      },
+      "input": {
+        "allow_empty": true,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Error : NO DATA found\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "no_data_is_case_insensitive_and_a_substring"
+    },
+    {
+      "expected": {
+        "emsg": "no data",
+        "error": "APIError",
+        "message": "Limits failed: no data"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"no data\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "no_data_without_allow_empty_is_a_plain_error"
+    },
+    {
+      "expected": {
+        "emsg": "Something else",
+        "error": "APIError",
+        "message": "Positions failed: Something else"
+      },
+      "input": {
+        "allow_empty": true,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Something else\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "other_not_ok_on_list_endpoint"
+    },
+    {
+      "expected": {
+        "returns": []
+      },
+      "input": {
+        "allow_empty": true,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Session Expired no data\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "no_data_check_runs_before_the_authentication_check"
+    },
+    {
+      "expected": {
+        "returns": []
+      },
+      "input": {
+        "allow_empty": true,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"no data\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 401,
+        "state_changing": false
+      },
+      "name": "no_data_on_http_401_is_still_an_empty_list"
+    },
+    {
+      "expected": {
+        "emsg": "RMS:Margin Shortfall",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: RMS:Margin Shortfall"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RMS:Margin Shortfall\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "order_rejected_http_200"
+    },
+    {
+      "expected": {
+        "emsg": "RMS:Margin Shortfall",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: RMS:Margin Shortfall"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RMS:Margin Shortfall\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 400,
+        "state_changing": true
+      },
+      "name": "order_rejected_http_400"
+    },
+    {
+      "expected": {
+        "emsg": "Order not found",
+        "error": "NotFoundError",
+        "message": "CancelOrder failed: Order not found"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Order not found\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "CancelOrder",
+        "expect": "object",
+        "http_status": 404,
+        "state_changing": true
+      },
+      "name": "order_rejected_http_404"
+    },
+    {
+      "expected": {
+        "emsg": "Too many requests",
+        "error": "RateLimitError",
+        "message": "PlaceOrder failed: Too many requests"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Too many requests\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 429,
+        "state_changing": true
+      },
+      "name": "order_not_ok_http_429_is_rate_limit"
+    },
+    {
+      "expected": {
+        "emsg": "Unauthorized",
+        "error": "AuthenticationError",
+        "message": "PlaceOrder failed: Unauthorized"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Unauthorized\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 401,
+        "state_changing": true
+      },
+      "name": "order_not_ok_http_401_is_authentication"
+    },
+    {
+      "expected": {
+        "returns": {
+          "stat": "Ok",
+          "uname": "SYNTH"
+        }
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Ok\", \"uname\": \"SYNTH\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "ok_object"
+    },
+    {
+      "expected": {
+        "returns": {
+          "norenordno": "1",
+          "stat": "Ok"
+        }
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Ok\", \"norenordno\": \"1\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "ok_object_on_state_changing"
+    },
+    {
+      "expected": {
+        "returns": [
+          {
+            "stat": "Ok",
+            "tsym": "X"
+          }
+        ]
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "[{\"stat\": \"Ok\", \"tsym\": \"X\"}]",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "ok_list"
+    },
+    {
+      "expected": {
+        "returns": []
+      },
+      "input": {
+        "allow_empty": true,
+        "body": "[]",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "empty_list_with_allow_empty"
+    },
+    {
+      "expected": {
+        "error": "ResponseParseError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Ok\"}",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "ok_object_where_a_list_is_expected"
+    },
+    {
+      "expected": {
+        "error": "OrderStatusUnknownError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Ok\", \"norenordno\": \"1\"}",
+        "endpoint": "PlaceMultiOrder",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "ok_object_where_a_list_is_expected_state_changing_is_unknown"
+    },
+    {
+      "expected": {
+        "error": "ResponseParseError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "[1]",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "list_where_an_object_is_expected"
+    },
+    {
+      "expected": {
+        "returns": []
+      },
+      "input": {
+        "allow_empty": true,
+        "body": "[]",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "empty_list_where_an_object_is_expected_with_allow_empty"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "ServerError",
+        "message": "Positions failed: HTTP 500"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "[1]",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 500,
+        "state_changing": false
+      },
+      "name": "list_on_http_500"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "NotFoundError",
+        "message": "Positions failed: HTTP 404"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "[1]",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 404,
+        "state_changing": false
+      },
+      "name": "list_on_http_404"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "APIError",
+        "message": "Positions failed: HTTP 400"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "[1]",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 400,
+        "state_changing": false
+      },
+      "name": "list_on_http_400"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "AuthenticationError",
+        "message": "Positions failed: HTTP 401"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "[1]",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 401,
+        "state_changing": false
+      },
+      "name": "list_on_http_401"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "RateLimitError",
+        "message": "Positions failed: HTTP 429"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "[1]",
+        "endpoint": "Positions",
+        "expect": "list",
+        "http_status": 429,
+        "state_changing": false
+      },
+      "name": "list_on_http_429"
+    },
+    {
+      "expected": {
+        "error": "ResponseParseError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "<html>oops</html>",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "non_json_http_200_read"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "ServerError",
+        "message": "Limits failed: HTTP 502"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "<html>Bad Gateway</html>",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 502,
+        "state_changing": false
+      },
+      "name": "non_json_http_502_read"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "AuthenticationError",
+        "message": "Limits failed: HTTP 401"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "Unauthorized",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 401,
+        "state_changing": false
+      },
+      "name": "non_json_http_401_read"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "AuthenticationError",
+        "message": "Limits failed: HTTP 403"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "Forbidden",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 403,
+        "state_changing": false
+      },
+      "name": "non_json_http_403_read"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "RateLimitError",
+        "message": "Limits failed: HTTP 429"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "slow down",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 429,
+        "state_changing": false
+      },
+      "name": "non_json_http_429_read"
+    },
+    {
+      "expected": {
+        "error": "ResponseParseError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "<html>missing</html>",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 404,
+        "state_changing": false
+      },
+      "name": "non_json_http_404_read"
+    },
+    {
+      "expected": {
+        "error": "OrderStatusUnknownError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "<html>oops</html>",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "non_json_http_200_state_changing_is_unknown"
+    },
+    {
+      "expected": {
+        "error": "OrderStatusUnknownError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "<html>oops</html>",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 500,
+        "state_changing": true
+      },
+      "name": "non_json_http_500_state_changing_is_unknown"
+    },
+    {
+      "expected": {
+        "error": "OrderStatusUnknownError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "empty_body_state_changing_is_unknown"
+    },
+    {
+      "expected": {
+        "error": "ResponseParseError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "empty_body_read"
+    },
+    {
+      "expected": {
+        "error": "ResponseParseError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"hello\": \"world\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "unexpected_shape_read"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "ServerError",
+        "message": "Limits failed: HTTP 500"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"hello\": \"world\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 500,
+        "state_changing": false
+      },
+      "name": "unexpected_shape_http_500_read"
+    },
+    {
+      "expected": {
+        "error": "OrderStatusUnknownError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"hello\": \"world\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "unexpected_shape_state_changing_is_unknown"
+    },
+    {
+      "expected": {
+        "error": "OrderStatusUnknownError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "null",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "json_scalar_state_changing_is_unknown"
+    },
+    {
+      "expected": {
+        "error": "OrderStatusUnknownError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "[]",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "list_on_state_changing_is_unknown"
+    },
+    {
+      "expected": {
+        "error": "ResponseParseError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Pending\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "stat_other_than_ok_or_not_ok_is_unexpected"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "APIError",
+        "message": "Limits failed (no error message from the server)"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": 5}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": false
+      },
+      "name": "emsg_not_a_string_is_ignored"
+    },
+    {
+      "expected": {
+        "error": "OrderStatusUnknownError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 307,
+        "state_changing": true
+      },
+      "name": "redirect_307_empty_body_state_changing_is_unknown"
+    },
+    {
+      "expected": {
+        "error": "ResponseParseError"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "<html>Found</html>",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 302,
+        "state_changing": false
+      },
+      "name": "redirect_302_html_read_is_a_parse_error"
+    },
+    {
+      "expected": {
+        "emsg": "Moved",
+        "error": "APIError",
+        "message": "Limits failed: Moved"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Moved\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "Limits",
+        "expect": "object",
+        "http_status": 301,
+        "state_changing": false
+      },
+      "name": "redirect_301_not_ok_read"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "PriceBandError",
+        "message": "PlaceOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_nse_lpp_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "PriceBandError",
+        "message": "ModifyOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "ModifyOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_nse_lpp_on_modify_order"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "PriceBandError",
+        "message": "ExitSNOOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "ExitSNOOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_nse_lpp_on_exit_sno_order"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "PriceBandError",
+        "message": "PlaceMultiOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceMultiOrder",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_nse_lpp_on_place_multi_order"
+    },
+    {
+      "expected": {
+        "emsg": "SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]",
+        "error": "PriceBandError",
+        "message": "PlaceOrder failed: SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_bse_lpp_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]",
+        "error": "PriceBandError",
+        "message": "ModifyOrder failed: SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "ModifyOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_bse_lpp_on_modify_order"
+    },
+    {
+      "expected": {
+        "emsg": "SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]",
+        "error": "PriceBandError",
+        "message": "ExitSNOOrder failed: SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "ExitSNOOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_bse_lpp_on_exit_sno_order"
+    },
+    {
+      "expected": {
+        "emsg": "SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]",
+        "error": "PriceBandError",
+        "message": "PlaceMultiOrder failed: SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"SELL ORDER PRICE [0.10000000] IS BEYOND LPP LIMIT: [36.00000000]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceMultiOrder",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_bse_lpp_on_place_multi_order"
+    },
+    {
+      "expected": {
+        "emsg": "RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]",
+        "error": "PriceBandError",
+        "message": "PlaceOrder failed: RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_rms_circuit_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]",
+        "error": "PriceBandError",
+        "message": "ModifyOrder failed: RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "ModifyOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_rms_circuit_on_modify_order"
+    },
+    {
+      "expected": {
+        "emsg": "RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]",
+        "error": "PriceBandError",
+        "message": "ExitSNOOrder failed: RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "ExitSNOOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_rms_circuit_on_exit_sno_order"
+    },
+    {
+      "expected": {
+        "emsg": "RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]",
+        "error": "PriceBandError",
+        "message": "PlaceMultiOrder failed: RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RED:RULE:{Check circuit limit including square off order}Current:INR 3,104.90 LowerCircuit:INR 3,105.00 UpperCircuit:INR 3,795.00:NSE.M&M-EQ for C-<id> [WEBCLIENT_A]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceMultiOrder",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_rms_circuit_on_place_multi_order"
+    },
+    {
+      "expected": {
+        "emsg": "LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000",
+        "error": "PriceBandError",
+        "message": "PlaceOrder failed: LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_uat_circuit_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000",
+        "error": "PriceBandError",
+        "message": "ModifyOrder failed: LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "ModifyOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_uat_circuit_on_modify_order"
+    },
+    {
+      "expected": {
+        "emsg": "LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000",
+        "error": "PriceBandError",
+        "message": "ExitSNOOrder failed: LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "ExitSNOOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_uat_circuit_on_exit_sno_order"
+    },
+    {
+      "expected": {
+        "emsg": "LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000",
+        "error": "PriceBandError",
+        "message": "PlaceMultiOrder failed: LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"LIMIT PRICE: 89716.00000000 BEYOND CIRCUIT LIMITS, UPPER CIRCUIT = 79386.20000000 AND lOWER CIRCUIT = 64952.35000000\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceMultiOrder",
+        "expect": "list",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_uat_circuit_on_place_multi_order"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "OrderRejectedError",
+        "message": "PlaceGTTOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceGTTOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_text_on_place_gtt_order_stays_order_rejected"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "OrderRejectedError",
+        "message": "PlaceOCOOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOCOOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_text_on_place_oco_order_stays_order_rejected"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "OrderRejectedError",
+        "message": "PlaceIceBergOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceIceBergOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_text_on_place_iceberg_order_stays_order_rejected"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "OrderRejectedError",
+        "message": "CancelOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "CancelOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "price_band_text_on_cancel_order_stays_order_rejected"
+    },
+    {
+      "expected": {
+        "emsg": "Invalid Oi",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: Invalid Oi"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Invalid Oi\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_invalid_oi_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "RED:RULE:{Turnover limit}Current:INR 14,81,980.50 Set:INR 1,00,000.00 for C-<id> [WEBCLIENT_A]",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: RED:RULE:{Turnover limit}Current:INR 14,81,980.50 Set:INR 1,00,000.00 for C-<id> [WEBCLIENT_A]"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RED:RULE:{Turnover limit}Current:INR 14,81,980.50 Set:INR 1,00,000.00 for C-<id> [WEBCLIENT_A]\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_rms_turnover_limit_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "RED:RULE:{No Holdings uploaded} for ITC-EQ",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: RED:RULE:{No Holdings uploaded} for ITC-EQ"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RED:RULE:{No Holdings uploaded} for ITC-EQ\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_rms_no_holdings_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "RED:RULE:{Single Order Value} Current: 5 Set: 1",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: RED:RULE:{Single Order Value} Current: 5 Set: 1"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"RED:RULE:{Single Order Value} Current: 5 Set: 1\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_rms_single_order_value_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "Invalid Input :  Order Recieved 201 in a current minute exceeds Limit 200 for user",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: Invalid Input :  Order Recieved 201 in a current minute exceeds Limit 200 for user"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Invalid Input :  Order Recieved 201 in a current minute exceeds Limit 200 for user\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_order_rate_per_minute_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "16308: The order is canceled due to price freeze.",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: 16308: The order is canceled due to price freeze."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"16308: The order is canceled due to price freeze.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_price_freeze_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "STOP PRICE IS NOT REASONABLE",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: STOP PRICE IS NOT REASONABLE"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"STOP PRICE IS NOT REASONABLE\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_stop_price_not_reasonable_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "Rejected : ORA:Price 100.05 is outside the circuit limits",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: Rejected : ORA:Price 100.05 is outside the circuit limits"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"Rejected : ORA:Price 100.05 is outside the circuit limits\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_synthetic_outside_the_circuit_limits_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "LPP",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: LPP"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"LPP\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_single_word_lpp_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "circuit limit",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: circuit limit"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"circuit limit\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_circuit_limit_without_check_or_beyond_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "BEYOND LPP LıMıT",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed: BEYOND LPP LıMıT"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"BEYOND LPP L\\u0131M\\u0131T\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_non_ascii_lookalike_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "",
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed (no error message from the server)"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_empty_string_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": null,
+        "error": "OrderRejectedError",
+        "message": "PlaceOrder failed (no error message from the server)"
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": null, \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 200,
+        "state_changing": true
+      },
+      "name": "not_price_band_null_on_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "PriceBandError",
+        "message": "PlaceOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 500,
+        "state_changing": true
+      },
+      "name": "price_band_on_http_500_place_order"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "NotFoundError",
+        "message": "PlaceOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 404,
+        "state_changing": true
+      },
+      "name": "price_band_on_http_404_place_order_is_not_found"
+    },
+    {
+      "expected": {
+        "emsg": "17070: The Price is out of the current LPP range.",
+        "error": "RateLimitError",
+        "message": "PlaceOrder failed: 17070: The Price is out of the current LPP range."
+      },
+      "input": {
+        "allow_empty": false,
+        "body": "{\"stat\": \"Not_Ok\", \"emsg\": \"17070: The Price is out of the current LPP range.\", \"request_time\": \"10:00:00 01-01-2026\"}",
+        "endpoint": "PlaceOrder",
+        "expect": "object",
+        "http_status": 429,
+        "state_changing": true
+      },
+      "name": "price_band_on_http_429_place_order_is_rate_limit"
+    }
+  ],
+  "description": "Response classification of the codec. input.body is the raw response text; expected is {\"returns\": <parsed JSON>} or {\"error\": <error type name>, \"emsg\": <string or null>, \"message\": <the error message>} (emsg and message only for API errors: \"<Endpoint> failed: <emsg>\", \"<Endpoint> failed (no error message from the server)\" or \"<Endpoint> failed: HTTP <status>\"). Error type names: AuthenticationError, RateLimitError, NotFoundError, ServerError, OrderRejectedError, PriceBandError (an OrderRejectedError of PlaceOrder, PlaceMultiOrder, ModifyOrder or ExitSNOOrder whose emsg has a price-band marker, sdk-behaviour.md 4.2.2), APIError (plain), ResponseParseError, OrderStatusUnknownError. state_changing is true for PlaceOrder, PlaceMultiOrder, ModifyOrder, CancelOrder, ExitSNOOrder, GenAcsTok and the GTT and iceberg writes. The success word here is always 'Ok' (the GTT and iceberg words: success_words.json). HTTP redirects are never followed: a 3xx status is classified like any other status.",
+  "source": "tradesmart._transport.codec.parse_response",
+  "tolerance": {}
+}

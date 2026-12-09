@@ -1,0 +1,29 @@
+version: 2
+updates:
+  # The Cargo workspace in sdk-rust/ (Cargo.lock). The library's runtime dependencies are a fixed
+  # list (a test pins it), and every gate builds with --locked: a proposed update changes what the
+  # tests run against (users resolve their own versions; the weekly latest-dependencies job of
+  # rust-ci.yml tests those), so review it as a release change and run the gates (cargo deny too).
+  - package-ecosystem: cargo
+    directory: "/sdk-rust"
+    schedule:
+      interval: weekly
+  # The Rust base images of sdk-rust/Dockerfile (pinned by exact tag and digest, so digest updates
+  # are proposed too). Patch and digest updates only: the floor stage stays at the minimum supported
+  # Rust (1.85), and a new stable moves the instruction-count benchmark baseline, which is
+  # re-recorded in its own commit with the reviewer's agreement. A stable patch bump also needs
+  # RUST_TOOLCHAIN in both workflows, the RUST argument in the Dockerfile and compose.yaml, and the
+  # image tag in compose.yaml to follow (the runner jobs fail until RUST_TOOLCHAIN does).
+  - package-ecosystem: docker
+    directory: "/sdk-rust"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: rust
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  # The SHA-pinned actions of .github/workflows/rust-ci.yml and rust-release.yml (the `# vX.Y.Z`
+  # comments follow).
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
