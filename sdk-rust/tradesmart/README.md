@@ -7,7 +7,7 @@ newer, built on tokio (tested on Linux; Windows is cross-compiled, and native Wi
 public repository's CI). Log in once a day, read your account, find instruments, place and manage orders, and stream
 live prices and order updates, from an async program or from a plain blocking one.
 
-> **Version 2.3.0 (unreleased). TradeSmart SDK behaviour 2.0 — full.** Everything the shared behaviour contract
+> **Version 2.3.0. TradeSmart SDK behaviour 2.0 — full.** Everything the shared behaviour contract
 > defines is implemented and passes the shared conformance vectors: REST calls, orders with GTT and OCO, sliced
 > orders, the script master, the live stream and live option chains, option Greeks, option-chain analytics, an offline
 > broker for tests (feature `testing`) and the `tradesmart` login command (`cargo install tradesmart-cli`). Trading

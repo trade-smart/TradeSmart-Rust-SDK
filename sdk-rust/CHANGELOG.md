@@ -5,7 +5,7 @@ with the same version) are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [2.3.0] — unreleased
+## [2.3.0] — 2026-12-09
 
 The first version of the TradeSmart SDK for Rust. **TradeSmart SDK behaviour 2.0 — full**; it matches the Python SDK
 2.3.0 (order rate limit 600 a minute, typed price-band refusals).
