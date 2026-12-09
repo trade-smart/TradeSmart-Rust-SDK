@@ -10,7 +10,7 @@ ARG RUST=1.100.1
 # rust:1.100.1-bookworm
 FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS rust1.100.1
 # rust:1.85.0-bookworm
-FROM rust:1.85.0-bookworm@sha256:0ff31c9ffa641a62e48d543fb00b4960955ea375f40776f40f585b89e654cc5e AS rust1.85.0
+FROM rust:1.85.1-bookworm@sha256:e51d0265072d2d9d5d320f6a44dde6b9ef13653b035098febd68cce8fa7c0bc4 AS rust1.85.0
 
 # The floor: the toolchain only (the msrv service runs the tests with it).
 FROM rust1.85.0 AS msrv
