@@ -1187,15 +1187,18 @@ fn a_busy_port_opens_no_browser_and_asks_for_the_whole_redirect_url() {
         setup.opened.borrow().is_empty(),
         "no browser on a busy port"
     );
-    assert!(
-        ran.err.contains(&format!(
+    // The message for this platform: Windows also names recently used and reserved ports (both wordings are
+    // pinned by the test above; the first public CI run on Windows failed on a Linux-only text here).
+    let expected = if cfg!(windows) {
+        super::login::busy_port_message(std::net::Ipv4Addr::LOCALHOST, port, true)
+    } else {
+        format!(
             "Cannot use port {port}: another program is listening on 127.0.0.1:{port}, so the redirect after the \
              login would reach it. The browser is not opened. Stop that program and run `tradesmart login` again, \
              or open the URL below, log in and paste the code from the address bar."
-        )),
-        "{}",
-        ran.err
-    );
+        )
+    };
+    assert!(ran.err.contains(&expected), "{}", ran.err);
     assert!(ran.out.contains("Open this URL in a browser and log in:\n"));
     let checksum = compute_checksum(APP_KEY, SECRET_KEY, CODE).unwrap();
     assert!(server.requests()[0].contains(&checksum));

@@ -323,7 +323,7 @@ jobs:
           fi
           printf 'Rust %s, as the Dockerfile pins\n' "$runner"
       - run: |
-          cargo test -p tradesmart --lib --all-features --locked conformance:: greeks:: analytics::
+          cargo test -p tradesmart --lib --all-features --locked -- conformance:: greeks:: analytics::
 
   # Weekly and by hand: advisories published since the last push, with the Dockerfile's pinned
   # cargo-deny and a fresh advisory database (no cache). A red scheduled run is the owner's alert
