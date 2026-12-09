@@ -279,8 +279,8 @@ jobs:
             a_busy_port_asks_for_a_paste_without_a_browser
         run: |
           set -o pipefail
-          cargo test -p tradesmart --lib --all-features --locked -- --exact $WINDOWS_LIB_TESTS 2>&1 | tr -d '\r' | tee windows-lib.log
-          cargo test -p tradesmart --test cli_login --all-features --locked -- --exact $WINDOWS_CLI_TESTS 2>&1 | tr -d '\r' | tee windows-cli.log
+          cargo test -p tradesmart --lib --all-features --locked -- --exact $WINDOWS_LIB_TESTS 2>&1 | tr -d '\r' | tee "$RUNNER_TEMP/windows-lib.log"
+          cargo test -p tradesmart --test cli_login --all-features --locked -- --exact $WINDOWS_CLI_TESTS 2>&1 | tr -d '\r' | tee "$RUNNER_TEMP/windows-cli.log"
           check() {
             log=$1; shift
             expected=$#
@@ -295,8 +295,8 @@ jobs:
               exit 1
             fi
           }
-          check windows-lib.log $WINDOWS_LIB_TESTS
-          check windows-cli.log $WINDOWS_CLI_TESTS
+          check "$RUNNER_TEMP/windows-lib.log" $WINDOWS_LIB_TESTS
+          check "$RUNNER_TEMP/windows-cli.log" $WINDOWS_CLI_TESTS
       # clippy natively on Windows: the Windows-only code (the access list's system calls in
       # src/os/windows.rs, the console prompt) is compiled, and so linted, only here.
       - if: runner.os == 'Windows'
