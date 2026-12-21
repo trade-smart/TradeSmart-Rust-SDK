@@ -85,7 +85,7 @@ tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "test-util", "net", "time", "sync", "io-util"] }
 toml = "1.2.3"
 # Reads the library sources in tests/no_float.rs (no float in a public price, money or volume type).
-syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
+syn = { version = "3", default-features = false, features = ["full", "parsing", "visit"] }
 # Captures the SDK's tracing events into a buffer in the logging tests.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
