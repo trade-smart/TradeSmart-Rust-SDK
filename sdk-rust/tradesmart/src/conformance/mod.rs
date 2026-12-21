@@ -15,6 +15,7 @@ mod checksum;
 mod completeness;
 mod config_defaults;
 mod contract_selection;
+mod environment;
 mod expiry_instants;
 mod greeks_edge_cases;
 mod greeks_prices;

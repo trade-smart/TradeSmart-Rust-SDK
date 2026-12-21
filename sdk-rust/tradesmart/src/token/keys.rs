@@ -33,6 +33,7 @@ use crate::core::decimal::parse_decimal_text;
 use crate::core::fields::py_strip;
 use crate::core::json::parse_json;
 use crate::env::Platform;
+use crate::environments::Environment;
 use crate::raw::RawValue;
 use crate::secret::Secret;
 use crate::token::store::{
@@ -151,12 +152,37 @@ impl KeyEntry {
     }
 }
 
-/// The saved-keys file in the folder of `token_file`.
-pub(crate) fn key_file_path(token_file: &Path) -> PathBuf {
-    token_file.parent().map_or_else(
-        || PathBuf::from(KEY_FILE_NAME),
-        |dir| dir.join(KEY_FILE_NAME),
-    )
+/// The sandbox's saved-keys file name, never `credentials.json`.
+pub(crate) const SANDBOX_KEY_FILE_NAME: &str = "sandbox-credentials.json";
+
+/// The saved-keys file name of `environment`.
+pub(crate) const fn key_file_name(environment: Environment) -> &'static str {
+    match environment {
+        Environment::Production => KEY_FILE_NAME,
+        Environment::Sandbox => SANDBOX_KEY_FILE_NAME,
+    }
+}
+
+/// The environment whose saved-keys file `path` is, by its own name: `sandbox-credentials.json` (letter case ignored)
+/// is the sandbox's, every other name the production's.
+fn key_file_environment(path: &Path) -> Environment {
+    if path.file_name().is_some_and(|name| {
+        name.to_string_lossy()
+            .eq_ignore_ascii_case(SANDBOX_KEY_FILE_NAME)
+    }) {
+        Environment::Sandbox
+    } else {
+        Environment::Production
+    }
+}
+
+/// The saved-keys file of `environment` in the folder of `token_file`: `credentials.json` in production,
+/// `sandbox-credentials.json` in the sandbox.
+pub(crate) fn key_file_path(token_file: &Path, environment: Environment) -> PathBuf {
+    let name = key_file_name(environment);
+    token_file
+        .parent()
+        .map_or_else(|| PathBuf::from(name), |dir| dir.join(name))
 }
 
 /// The keys saved for `client_id` (case ignored; the first match in file order); `Ok(None)` when there is no file
@@ -316,7 +342,7 @@ pub(crate) fn delete_key_file(path: &Path) -> Result<bool, KeyFileError> {
 /// trimmed: the later entry wins at the first one's place, as in a Python dictionary.
 fn load_key_file(path: &Path, platform: Platform) -> Result<Vec<KeyEntry>, KeyFileError> {
     let refuse = |why: &str| KeyFileError::new(path, why);
-    if let Some(err) = other_environment_link(path) {
+    if let Some(err) = other_environment_link(path, key_file_environment(path)) {
         return Err(err);
     }
     let Some(data) = read_private_file(path, platform, &|problem: &str| {
@@ -392,15 +418,21 @@ fn wipe_strings(value: &mut RawValue) {
     }
 }
 
-/// Why the saved-keys file at `path` must not be used: it is a symbolic link that leads, through any chain of links (a
-/// dangling one too), to a file named `*-credentials.json` (another environment's saved keys, any letter case);
+/// Why the saved-keys file at `path`, the file of `environment`, must not be used: it is a symbolic link that leads,
+/// through any chain of links (a
+/// dangling one too), to another environment's saved keys: `credentials.json` (from the sandbox) or a `*-credentials.json`
+/// that is not `environment`'s own name (any letter case);
 /// `None` otherwise, a link to any other name included (it is followed). Every read and write checks it first; the
 /// login command also runs it on its own, before anything else. Nothing is read or written.
-pub(crate) fn other_environment_link(path: &Path) -> Option<KeyFileError> {
+pub(crate) fn other_environment_link(
+    path: &Path,
+    environment: Environment,
+) -> Option<KeyFileError> {
     let name = linked_file_name(path)?;
     let name = name.to_string_lossy();
     let folded = name.to_lowercase();
-    (folded != KEY_FILE_NAME && folded.ends_with(OTHER_ENVIRONMENT_SUFFIX)).then(|| {
+    let own = key_file_name(environment);
+    (folded != own && (folded == KEY_FILE_NAME || folded.ends_with(OTHER_ENVIRONMENT_SUFFIX))).then(|| {
         KeyFileError::new(
             path,
             &format!(

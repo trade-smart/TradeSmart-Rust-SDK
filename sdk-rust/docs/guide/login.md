@@ -21,6 +21,7 @@ module, feature `cli`). Before the first login, generate an API key on the Trade
 tradesmart login        # the default: log in in the browser and save the token
 tradesmart token-path   # print the token file path
 tradesmart logout       # delete the saved token (--forget-keys: also the saved keys)
+tradesmart login --sandbox   # the same in TradeSmart's sandbox (also token-path and logout)
 tradesmart --help       # every option
 ```
 
@@ -29,7 +30,7 @@ Without a command (or when the first argument is an option), `tradesmart` runs `
 
 ## What `login` does
 
-1. It finds your **client id** (`--client-id`, else `TRADESMART_CLIENT_ID`, else it asks), your **App Key**
+1. It finds your **client id** (`--client-id`, else `TRADESMART_CLIENT_ID`, else it asks; with `--sandbox` the variables are `TRADESMART_SANDBOX_CLIENT_ID`, `TRADESMART_SANDBOX_APP_KEY` and `TRADESMART_SANDBOX_SECRET_KEY`), your **App Key**
    (`--app-key`, else `TRADESMART_APP_KEY`, else the saved keys, else it asks) and your **Secret key**
    (`TRADESMART_SECRET_KEY`, else the saved keys, else it asks). A key prompt does not echo what you type when standard
    input is a terminal; otherwise it warns once that the input may show. On a first login (no saved login and no saved
@@ -58,13 +59,14 @@ Without a command (or when the first argument is an option), `tradesmart` runs `
 
 | Option | Commands | Meaning |
 | --- | --- | --- |
-| `--token-file PATH` | all | The token file to use instead of `TRADESMART_TOKEN_FILE` or the per-user default. A leading `~` is your home folder; a relative path is made absolute, so the printed hints work from any folder. |
-| `--client-id ID` | `login` | Your TradeSmart client id (else `TRADESMART_CLIENT_ID`, else a prompt). |
-| `--app-key KEY` | `login` | Your app's App Key. Prefer `TRADESMART_APP_KEY` or the prompt: other local users can see command lines. |
+| `--token-file PATH` | all | The token file to use instead of `TRADESMART_TOKEN_FILE` (with `--sandbox`: `TRADESMART_SANDBOX_TOKEN_FILE`) or the per-user default. A leading `~` is your home folder; a relative path is made absolute, so the printed hints work from any folder. |
+| `--client-id ID` | `login` | Your TradeSmart client id (else `TRADESMART_CLIENT_ID`, else a prompt; with `--sandbox`: `TRADESMART_SANDBOX_CLIENT_ID`). |
+| `--app-key KEY` | `login` | Your app's App Key. Prefer `TRADESMART_APP_KEY` (with `--sandbox`: `TRADESMART_SANDBOX_APP_KEY`) or the prompt: other local users can see command lines. |
 | `--port PORT` | `login` | The port of the redirect address `http://127.0.0.1:PORT/callback`, 1 to 65535 (default 8080). It must match the Redirect URL registered with TradeSmart. |
 | `--listen-host IP` | `login` | The IPv4 address the redirect server listens on (default `127.0.0.1`, this computer only). An IPv6 address or a name is refused. Meant for a container: `0.0.0.0` with the port published to the host's loopback only (`-p 127.0.0.1:8080:8080`). Any address other than a loopback one prints a warning, since anyone who can reach it could deliver a code; the redirect address stays `http://127.0.0.1:PORT/callback`. |
 | `--no-browser` | `login` | Do not open a browser or listen: print the address and ask for the code. |
 | `--no-save-keys` | `login` | Do not save the keys typed at the prompt or given with `--app-key`. |
+| `--sandbox` | all | Work in the TradeSmart sandbox: its login page, `sandbox-token.json`, `sandbox-credentials.json` and the `TRADESMART_SANDBOX_*` variables (also `token-path` and `logout`; `TRADESMART_ENVIRONMENT=sandbox` does the same). See [The sandbox](sandbox.md). |
 | `--forget-keys` | `logout` | Also remove the saved keys: of `--client-id` only, or of every client id. |
 | `--client-id ID` | `logout` | With `--forget-keys` only: forget the keys of this client id. Without `--forget-keys`, or blank, it is a usage error and nothing is removed. |
 
@@ -84,6 +86,7 @@ command goes on.
 | --- | --- |
 | The token file: `$XDG_CONFIG_HOME/tradesmart/token.json` (else `~/.config/tradesmart/token.json`); on Windows `%APPDATA%\tradesmart\token.json`; or `TRADESMART_TOKEN_FILE`, or `--token-file` | The client id, the token, when it was issued and when it expires. |
 | `credentials.json` beside the token file | The saved keys, per client id (see below). |
+| `sandbox-token.json` and `sandbox-credentials.json` (with `--sandbox`) | The sandbox's own login and keys, in the production default's folder (the token file) and beside the token file in use (the keys); `sandbox-token.json` holds `"environment": "sandbox"`. |
 
 Both are written atomically and readable only by you: mode 0600 in a 0700 folder on Linux and macOS (a file of another
 user or open to others is refused when read), an owner-only access list on Windows. On Windows the new file's access
@@ -113,13 +116,23 @@ encrypted**: whoever can read it can read the keys. The next login says which ke
   `<environment>-credentials.json`) is refused before anything is read or sent; each environment keeps its own keys. A
   link to any other name is followed.
 
+## The sandbox
+
+`tradesmart login --sandbox` logs in to TradeSmart's test environment instead of your live account. The first line it
+prints is `SANDBOX: logging in to the TradeSmart sandbox (UAT), not your live account.` and it also
+prints `Logged in to the SANDBOX as <NAME> (<ID>).`. It reads only the `TRADESMART_SANDBOX_*` variables and keeps
+its own files: `sandbox-token.json` (which holds `"environment": "sandbox"`) in the per-user folder of the default
+`token.json`, and `sandbox-credentials.json` beside the token file in use.
+`--sandbox` conflicts with `TRADESMART_ENVIRONMENT=production` (exit code 2), and the command never saves over or
+removes a file that holds the other environment's login. [The sandbox](sandbox.md) has the whole story.
+
 ## Exit codes and output
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Success. |
-| 1 | The login failed (no code, the exchange refused, the account check, the token could not be saved) or was cancelled. |
-| 2 | A usage or configuration error: an unknown option or argument, an option without its value, a bad `--port` or `--listen-host`, `logout --client-id` without `--forget-keys` or blank, an invalid `--token-file` (or `TRADESMART_TOKEN_FILE`, or no home folder to find the default), a missing or blank client id, App Key or Secret key, a `TRADESMART_*` variable that is not valid text, an unusable saved-keys file, a `credentials.json` that links to another environment's saved keys, or the login's settings refused before anything is sent. |
+| 1 | The login failed (no code, the exchange refused, the account check, the token could not be saved), it was cancelled, or `logout` refused to remove the other environment's login. |
+| 2 | A usage or configuration error: an unknown option or argument, an option without its value, a bad `--port` or `--listen-host`, `logout --client-id` without `--forget-keys` or blank, an invalid `--token-file` (or `TRADESMART_TOKEN_FILE`, or no home folder to find the default), a missing or blank client id, App Key or Secret key, a `TRADESMART_ENVIRONMENT` that is not `production` or `sandbox` or that conflicts with `--sandbox`, a token file that holds the other environment's login (`login`), a `TRADESMART_*` variable that is not valid text, an unusable saved-keys file, a `credentials.json` that links to another environment's saved keys, or the login's settings refused before anything is sent. |
 
 The command never prints the access token, the Secret key, the checksum or the login code. Ctrl+C at a prompt, during
 the wait or during the exchange of the code ends the command with "Cancelled." (written once) and exit code 1, with
@@ -134,6 +147,25 @@ host's loopback only and saves the login in the volume the other TradeSmart SDKs
 ```sh
 docker compose run --rm --service-ports login
 ```
+
+For the [sandbox](sandbox.md), add `--sandbox` (with your sandbox user id):
+
+```sh
+docker compose run --rm --service-ports login --sandbox --client-id YOUR_SANDBOX_USER_ID
+```
+
+The container sees only the variables the compose file passes to it; the `login` service passes
+`TRADESMART_ENVIRONMENT` and the sandbox client id, App Key, Secret Key and access token variables (when set on your
+machine), as well as the production client id, App Key and Secret Key. A token-file variable names a path inside the
+container, so leave `TRADESMART_TOKEN_FILE` and `TRADESMART_SANDBOX_TOKEN_FILE` unset for the Docker login (the token
+goes to the Docker volume). Without those sandbox variables (or saved sandbox keys in the volume) the command asks for
+the sandbox App Key and Secret Key (the prompts start with `Sandbox`); its first line says `SANDBOX:` when it runs in
+the sandbox.
+
+Only the `login` service passes `TRADESMART_ENVIRONMENT` and the sandbox variables. In the other services (`dev`,
+`live`, ...), select the sandbox in the config (`config.environment = Some(Environment::Sandbox)`), pass `--sandbox` to
+`logout` and `token-path`, or add `-e TRADESMART_ENVIRONMENT` (and the sandbox variables, such as
+`-e TRADESMART_SANDBOX_CLIENT_ID`) to `docker compose run`.
 
 In a container of your own, run `tradesmart login --listen-host 0.0.0.0` with the port published to `127.0.0.1` only
 (`-p 127.0.0.1:8080:8080`), and open the printed address in the host's browser.

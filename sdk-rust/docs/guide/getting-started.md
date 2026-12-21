@@ -4,10 +4,15 @@ A step-by-step path with the TradeSmart SDK for Rust: get API access, add the cr
 instrument, and place, check, modify and cancel one order.
 
 Trading involves real money. Every code block that places, modifies or cancels an order changes your real account: run
-those only on a test account, with prices far from the market as shown here. Blocks that only read are marked
+those only on the sandbox (or a test account), with prices far from the market as shown here. Blocks that only read are marked
 "read-only". A block with a `fn main` is a whole program; a block that defines `async fn something(client: &...)` is a
 function you call with a client you already have (see
 [About the code on these pages](README.md#about-the-code-on-these-pages)).
+
+> **Try it in the sandbox first?** TradeSmart runs a sandbox, a test environment that is not your live account. Get
+> sandbox access (it replaces step 1), log in with `tradesmart login --sandbox` (instead of step 3), and build each
+> client from a config with `config.environment = Some(Environment::Sandbox)`; the other steps then work unchanged.
+> Check that `client.environment()` prints `sandbox` before step 6. See [The sandbox](sandbox.md).
 
 ## 1. Get API access
 
@@ -48,7 +53,7 @@ Check the install (read-only):
 
 ```rust
 fn main() {
-    println!("{}", tradesmart::VERSION); // 2.3.0
+    println!("{}", tradesmart::VERSION); // 2.4.0
 }
 ```
 
@@ -144,7 +149,7 @@ async fn find(client: &AsyncTradeSmart) -> Result<(), Error> {
 
 ## 6. Place, check, modify and cancel one order
 
-On a **test account**: one share at a limit price far below the market. TradeSmart refuses a limit price outside the
+On the **sandbox** (or a **test account**): one share at a limit price far below the market. TradeSmart refuses a limit price outside the
 day's price band, so with this price expect `Error::PriceBand` (a rejection: nothing rests). With a price inside the
 band but below the market, the order rests without filling, and the rest of the program checks, modifies and cancels
 it.
@@ -232,6 +237,10 @@ If your program logs (`tracing-subscriber`, or `env_logger` through the `log` cr
 under the stream (`tungstenite`) logs every frame at TRACE, the connect frame with your access token included: keep its
 targets off (`RUST_LOG=info,tungstenite=off,tokio_tungstenite=off`, or a filter that lists only the `tradesmart*`
 targets). The stream warns once when they are on; see [Logging](logging.md).
+
+In the sandbox, build the stream with `AsyncTradeSmartStream::from_client(&client, options)` from your sandbox client,
+or give `options` the same config: a stream from `from_env` with no config is a production stream unless
+`TRADESMART_ENVIRONMENT=sandbox` is set where it runs. `stream.environment()` tells you which.
 
 ## 8. Common first errors
 

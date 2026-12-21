@@ -47,7 +47,13 @@ use crate::config::ClientConfig;
 use crate::core::fields::{UnknownShapes, py_strip};
 use crate::core::rate_limit::RateLimiter;
 use crate::core::retry::RetryPolicy;
-use crate::env::{Environment, LOGIN_HINT, ProcessEnv, ResolveOptions, resolve_credentials_with};
+use crate::env::{
+    MissingToken, ProcessEnv, ProcessEnvironment, ResolveOptions, resolve_credentials_with,
+};
+use crate::environments::{
+    Environment, Side, Source, announce, auth_note, environment_from_variable, login_hint,
+    resolve_config,
+};
 use crate::error::{ApiError, Error};
 use crate::instruments::ScriptMaster;
 use crate::net::connect::{Connect, TcpTlsConnect};
@@ -67,7 +73,7 @@ use crate::secret::Secret;
 /// dropped after, an order may have been executed: the SDK logs `unknown` with a WARNING on `tradesmart.orders`, and
 /// you should check `orders()` (`pending_gtts()` for GTT and OCO orders) before acting, never resend blindly.
 ///
-/// `Debug` shows only the client id.
+/// `Debug` shows only the client id and the environment.
 #[derive(Clone)]
 pub struct AsyncTradeSmart {
     inner: Arc<Inner>,
@@ -77,6 +83,8 @@ pub struct AsyncTradeSmart {
 pub(crate) struct Inner {
     client_id: String,
     config: ClientConfig,
+    /// The note an authentication refusal the server sent ends with (contract §4.2).
+    pub(crate) auth_note: String,
     /// `config.base_url` without trailing slashes.
     base_url: String,
     app_key: Option<Secret>,
@@ -87,7 +95,7 @@ pub(crate) struct Inner {
     limiter: RateLimiter,
     retry: RetryPolicy,
     /// The environment the client was built in (the script master's folder and proxy come from it).
-    env: Arc<dyn Environment>,
+    env: Arc<dyn ProcessEnvironment>,
     /// The script master: downloads, the download gates and the parsed-row cache.
     scripts: ScriptMaster,
     /// The connector of the HTTP transport, which a stream built from the client opens its connections with (same TLS
@@ -112,7 +120,7 @@ pub(crate) struct StreamParts {
     pub(crate) token: CurrentToken,
     /// `None` over an injected transport.
     pub(crate) connector: Option<Arc<dyn Connect>>,
-    pub(crate) env: Arc<dyn Environment>,
+    pub(crate) env: Arc<dyn ProcessEnvironment>,
 }
 
 /// The token of a client: none, one set as text, or an [`AccessToken`] with its expiry.
@@ -121,7 +129,7 @@ struct TokenState {
     text: Option<Secret>,
     token: Option<AccessToken>,
     /// Why `from_env` found no token; `None` otherwise.
-    missing_reason: Option<String>,
+    missing_reason: Option<MissingToken>,
 }
 
 /// Now, as a UTC time (no `chrono` clock feature: the standard library's clock).
@@ -137,7 +145,7 @@ impl AsyncTradeSmart {
     /// `Error::Configuration` for an empty client id, an invalid configuration, both token forms set, a token that
     /// cannot be sent in a header (never shown), or a TLS setup that fails.
     pub fn new(client_id: impl Into<String>, options: ClientOptions) -> Result<Self, Error> {
-        let config = client_config(options.config.clone())?;
+        let config = client_config(options.config.clone(), None)?;
         let connector = net_connector(&ProcessEnv)?;
         let transport = http_transport(&config, &connector);
         Self::build(
@@ -153,6 +161,9 @@ impl AsyncTradeSmart {
     /// `TRADESMART_CLIENT_ID`, else the saved login's; the token from `TRADESMART_ACCESS_TOKEN` (only together with
     /// `TRADESMART_CLIENT_ID`), else the saved login of that client id while it has not expired; the keys from
     /// `TRADESMART_APP_KEY` and `TRADESMART_SECRET_KEY`.
+    ///
+    /// The environment is `config.environment` when set, else `TRADESMART_ENVIRONMENT`, else production; in the sandbox
+    /// the `TRADESMART_SANDBOX_*` variables and `sandbox-token.json` are read instead of the ones named above.
     ///
     /// This constructor is not `async` and blocks the calling thread for a short file read (the saved login). Call it
     /// before entering async code, or inside [`tokio::task::spawn_blocking`] from a task. Inside a tokio runtime the
@@ -180,11 +191,15 @@ impl AsyncTradeSmart {
     /// `from_env_with` in `env`, over `transport` (`None`: the HTTP transport of the configuration).
     pub(crate) fn from_env_deps(
         options: FromEnvOptions,
-        env: Arc<dyn Environment>,
+        env: Arc<dyn ProcessEnvironment>,
         transport: Option<Arc<dyn Transport>>,
     ) -> Result<Self, Error> {
-        let config = client_config(options.config)?;
+        let given = options.config.unwrap_or_default();
+        let config = client_config(Some(given.clone()), Some(env.as_ref()))?;
+        // Valid by now (the resolution above read it).
+        let source = Source::of(&given, environment_from_variable(env.as_ref())?);
         let ignore_expiry = !config.check_token_expiry;
+        let environment = config.environment.unwrap_or(Environment::Production);
         let found = read_blocking(env.clone(), move |env| {
             resolve_credentials_with(
                 env,
@@ -192,6 +207,8 @@ impl AsyncTradeSmart {
                 ResolveOptions {
                     stream: false,
                     ignore_expiry,
+                    environment,
+                    source,
                 },
             )
         })?;
@@ -215,23 +232,50 @@ impl AsyncTradeSmart {
         Ok(client)
     }
 
-    /// The client over `transport` in `env` (tests put an in-memory transport here).
+    /// The client over `transport` in `env` (tests put an in-memory transport here). Only tests, the offline broker and
+    /// the benchmark seam use it; a default build leaves it out.
+    #[cfg(any(test, feature = "testing", tradesmart_bench))]
     pub(crate) fn with_deps(
         client_id: impl Into<String>,
         options: ClientOptions,
         transport: Arc<dyn Transport>,
-        env: Arc<dyn Environment>,
+        env: Arc<dyn ProcessEnvironment>,
     ) -> Result<Self, Error> {
-        let config = client_config(options.config.clone())?;
+        let config = client_config(options.config.clone(), None)?;
         Self::build(client_id.into(), options, config, (transport, None), env)
+    }
+
+    /// The client over `transport` in `env` that logs no sandbox INFO line: the script client a stream makes for its live
+    /// chains, whose stream announced the environment already.
+    pub(crate) fn with_deps_unannounced(
+        client_id: impl Into<String>,
+        options: ClientOptions,
+        transport: Arc<dyn Transport>,
+        env: Arc<dyn ProcessEnvironment>,
+    ) -> Result<Self, Error> {
+        let config = client_config(options.config.clone(), None)?;
+        Self::build_quiet(client_id.into(), options, config, (transport, None), env)
     }
 
     fn build(
         client_id: String,
         options: ClientOptions,
         config: ClientConfig,
+        deps: (Arc<dyn Transport>, Option<Arc<dyn Connect>>),
+        env: Arc<dyn ProcessEnvironment>,
+    ) -> Result<Self, Error> {
+        let client = Self::build_quiet(client_id, options, config, deps, env)?;
+        announce(&client.inner.config);
+        Ok(client)
+    }
+
+    /// [`Self::build`] without the sandbox INFO line: for the internal client of a stream that already logged its own.
+    fn build_quiet(
+        client_id: String,
+        options: ClientOptions,
+        config: ClientConfig,
         (transport, connector): (Arc<dyn Transport>, Option<Arc<dyn Connect>>),
-        env: Arc<dyn Environment>,
+        env: Arc<dyn ProcessEnvironment>,
     ) -> Result<Self, Error> {
         if client_id.is_empty() {
             return Err(Error::configuration("client_id must not be empty"));
@@ -255,12 +299,14 @@ impl AsyncTradeSmart {
         let base_url = config.base_url.trim_end_matches('/').to_owned();
         let mut config = config;
         config.base_url.clone_from(&base_url);
+        let note = auth_note(&config, Side::Client);
         Ok(Self {
             inner: Arc::new(Inner {
                 client_id,
                 limiter: RateLimiter::new(&config),
                 retry: RetryPolicy::new(&config),
                 config,
+                auth_note: note,
                 base_url,
                 app_key: options.app_key,
                 secret_key: options.secret_key,
@@ -304,14 +350,39 @@ impl AsyncTradeSmart {
         self.inner.limiter.waiting()
     }
 
-    /// The environment the client was built in.
-    pub(crate) fn environment(&self) -> &Arc<dyn Environment> {
+    /// The process environment the client was built in.
+    pub(crate) fn process_env(&self) -> &Arc<dyn ProcessEnvironment> {
         &self.inner.env
     }
 
     /// `Error::Configuration` once the client is closed.
     pub(crate) fn ensure_open(&self) -> Result<(), Error> {
         self.inner.check_open()
+    }
+
+    /// The note an authentication refusal the server sent ends with (tests only).
+    #[cfg(test)]
+    pub(crate) fn auth_note_for_test(&self) -> &str {
+        &self.inner.auth_note
+    }
+
+    /// The access token text, the app key and the secret key the client holds (tests only; the token is `None`
+    /// when `current_token` refuses).
+    #[cfg(test)]
+    pub(crate) fn secrets_for_test(&self) -> (Option<String>, Option<String>, Option<String>) {
+        let token = match self.inner.current_token("Test") {
+            Ok(CurrentToken::Access(token)) => Some(token.value().expose().to_owned()),
+            Ok(CurrentToken::Text(text)) => Some(text.expose().to_owned()),
+            Err(_) => None,
+        };
+        (
+            token,
+            self.inner.app_key.as_ref().map(|k| k.expose().to_owned()),
+            self.inner
+                .secret_key
+                .as_ref()
+                .map(|k| k.expose().to_owned()),
+        )
     }
 
     /// The client id.
@@ -330,7 +401,18 @@ impl AsyncTradeSmart {
         })
     }
 
-    /// The client's configuration (validated; `base_url` without trailing slashes).
+    /// The environment the client talks to, `production` or `sandbox` (never "not set"), decided when the client was
+    /// built (contract §6.8): the configuration's `environment`, else, in `from_env` only, `TRADESMART_ENVIRONMENT`,
+    /// else production.
+    pub fn environment(&self) -> Environment {
+        self.inner.environment()
+    }
+
+    /// The client's resolved configuration (validated; `environment` set, the addresses the client uses, `base_url`
+    /// without trailing slashes).
+    ///
+    /// Reusing a sandbox client's configuration keeps the sandbox addresses even if you change its `environment` to
+    /// production (such a client logs a warning): build a production client from `ClientConfig::default()`.
     pub fn config(&self) -> &ClientConfig {
         &self.inner.config
     }
@@ -390,15 +472,21 @@ impl AsyncTradeSmart {
 }
 
 impl fmt::Debug for AsyncTradeSmart {
-    /// The client id only, never a token or key.
+    /// The client id and the environment only, never a token or key.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AsyncTradeSmart")
             .field("client_id", &self.inner.client_id)
+            .field("environment", &format_args!("{}", self.inner.environment()))
             .finish()
     }
 }
 
 impl Inner {
+    /// The environment the client was built in (the resolved configuration's, never "not set").
+    fn environment(&self) -> Environment {
+        self.config.environment.unwrap_or(Environment::Production)
+    }
+
     fn token_ref(&self) -> std::sync::RwLockReadGuard<'_, TokenState> {
         self.token.read().unwrap_or_else(PoisonError::into_inner)
     }
@@ -429,20 +517,36 @@ impl Inner {
     pub(crate) fn current_token(&self, endpoint: &str) -> Result<CurrentToken, Error> {
         let state = self.token_ref();
         if let Some(token) = &state.token {
-            check_expiry(token, self.config.check_token_expiry, utc_now(), endpoint)?;
+            check_expiry(
+                token,
+                self.config.check_token_expiry,
+                utc_now(),
+                endpoint,
+                self.environment(),
+            )?;
             return Ok(CurrentToken::Access(token.clone()));
         }
         if let Some(text) = &state.text {
             return Ok(CurrentToken::Text(text.clone()));
         }
         let message = match &state.missing_reason {
-            Some(reason) => {
-                format!("No access token set: {reason}; {LOGIN_HINT}, or call generate_session()")
+            Some(reason) => reason.message(),
+            None => {
+                let environment = self.environment();
+                // In the sandbox the fix is the sandbox switch, never the production `from_env()` alone.
+                let how = match environment {
+                    Environment::Sandbox => {
+                        "from_env() with ClientConfig::environment set to Environment::Sandbox (or \
+                         TRADESMART_ENVIRONMENT=sandbox)"
+                    }
+                    _ => "from_env()",
+                };
+                format!(
+                    "No access token set; call generate_session() or set_access_token(), or {} and build the \
+                     client with {how}",
+                    login_hint(environment)
+                )
             }
-            None => format!(
-                "No access token set; call generate_session() or set_access_token(), or {LOGIN_HINT} and build the \
-                 client with from_env()"
-            ),
         };
         Err(authentication(&message, endpoint))
     }
@@ -468,17 +572,27 @@ fn clean_text_token(token: &str) -> Result<Option<Secret>, Error> {
     check_token_text(token).map(|t| Some(Secret::new(t)))
 }
 
-/// The client's own copy of `config` (the default when `None`), validated, `base_url` without trailing slashes.
-fn client_config(config: Option<ClientConfig>) -> Result<ClientConfig, Error> {
+/// The client's own copy of `config` (the default when `None`), validated and resolved in its environment (contract
+/// §6.8): the configuration's `environment`, else `TRADESMART_ENVIRONMENT` read from `variable_env` (`from_env` only),
+/// else production. `base_url` is stripped of trailing slashes when the client is built.
+fn client_config(
+    config: Option<ClientConfig>,
+    variable_env: Option<&dyn ProcessEnvironment>,
+) -> Result<ClientConfig, Error> {
     let config = config.unwrap_or_default();
     config.validate()?;
+    let variable = match variable_env {
+        Some(env) => environment_from_variable(env)?,
+        None => None,
+    };
+    let config = resolve_config(&config, variable, Environment::Production)?;
     config.warn_plaintext_rest();
     Ok(config)
 }
 
 /// The SDK's own connector (TCP, TLS, `TCP_NODELAY`), honouring the `HTTPS_PROXY` / `NO_PROXY` of `env`: the one the
 /// REST transport and the streams open their connections with.
-pub(crate) fn net_connector(env: &dyn Environment) -> Result<Arc<dyn Connect>, Error> {
+pub(crate) fn net_connector(env: &dyn ProcessEnvironment) -> Result<Arc<dyn Connect>, Error> {
     let connector = TcpTlsConnect::new(&[])
         .map_err(|_| Error::configuration("the TLS configuration could not be built"))?
         .with_proxy(ProxySettings::from_env(env));
@@ -493,10 +607,10 @@ fn http_transport(config: &ClientConfig, connector: &Arc<dyn Connect>) -> Arc<dy
 /// Runs the file-reading `f`: inside a tokio runtime on its blocking pool (`spawn_blocking`, where file I/O belongs),
 /// the caller waiting for the result; outside one on the calling thread. The constructor is not `async`, so the
 /// caller's thread waits either way.
-pub(crate) fn read_blocking<R, F>(env: Arc<dyn Environment>, f: F) -> Result<R, Error>
+pub(crate) fn read_blocking<R, F>(env: Arc<dyn ProcessEnvironment>, f: F) -> Result<R, Error>
 where
     R: Send + 'static,
-    F: FnOnce(&dyn Environment) -> Result<R, Error> + Send + 'static,
+    F: FnOnce(&dyn ProcessEnvironment) -> Result<R, Error> + Send + 'static,
 {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return f(env.as_ref());

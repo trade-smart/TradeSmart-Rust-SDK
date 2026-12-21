@@ -8,7 +8,7 @@ use crate::config::{ClientConfig, ConfigValue, RateLimitMode};
 use crate::raw::RawValue;
 use crate::testsupport::{load_vectors, object, string};
 
-fn to_config_value(case: &str, raw: &RawValue) -> ConfigValue {
+pub(super) fn to_config_value(case: &str, raw: &RawValue) -> ConfigValue {
     match raw {
         RawValue::Null => ConfigValue::Null,
         RawValue::Bool(b) => ConfigValue::Bool(*b),
@@ -49,7 +49,7 @@ fn text(case: &str, field: &str, got: Option<&str>, want: &RawValue) {
     match want {
         RawValue::Null => assert_eq!(got, None, "{case}: {field}"),
         RawValue::String(s) => {
-            let want = s.replace("tradesmart-python/<version>", "tradesmart-rust/2.3.0");
+            let want = s.replace("tradesmart-python/<version>", "tradesmart-rust/2.4.0");
             assert_eq!(got, Some(want.as_str()), "{case}: {field}");
         }
         other => panic!("{case}: {field}: expected {other:?}"),

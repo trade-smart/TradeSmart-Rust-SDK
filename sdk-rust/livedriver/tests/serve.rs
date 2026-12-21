@@ -215,7 +215,7 @@ fn the_hello_comes_first_and_end_of_input_exits_0() {
     let hello = lines[0].get("hello").unwrap();
     assert_eq!(s(hello, "sdk"), "rust");
     assert_eq!(s(hello, "version"), tradesmart::VERSION);
-    assert_eq!(s(hello, "version"), "2.3.0");
+    assert_eq!(s(hello, "version"), "2.4.0");
     assert_eq!(s(hello, "environment"), "uat");
     assert_eq!(s(hello, "client_id"), ACCOUNT);
     assert_eq!(s(hello, "run"), NONCE);

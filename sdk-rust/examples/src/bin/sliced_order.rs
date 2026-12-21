@@ -4,6 +4,10 @@
 //! the market: TradeSmart is expected to refuse the first slice by the price band (`Error::PriceBand`), which stops
 //! the sliced order with nothing placed; with a price inside the band the slices rest without filling.
 //!
+//! Try it in the sandbox first (TradeSmart's test environment, not your live account): run
+//! `tradesmart login --sandbox` once, then run this with `TRADESMART_ENVIRONMENT=sandbox` set in the same shell (see
+//! docs/guide/sandbox.md). The first line it prints names the environment.
+//!
 //! ```text
 //! cargo run -p examples --bin sliced_order            # prints the request, sends nothing
 //! cargo run -p examples --bin sliced_order -- --place # sends the slices, then cancels them
@@ -18,6 +22,12 @@ use tradesmart::{
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let place = std::env::args().any(|a| a == "--place");
     let client = AsyncTradeSmart::from_env(ClientConfig::default())?;
+    // Before anything is sent: which account the orders go to.
+    println!(
+        "environment: {} (REST {})",
+        client.environment(),
+        client.config().base_url
+    );
     // The client is closed whatever happens below.
     let outcome = run(&client, place).await;
     client.close().await;

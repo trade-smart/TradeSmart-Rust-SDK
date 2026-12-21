@@ -20,7 +20,7 @@ use super::rows::{IndexRef, RowCache};
 use super::{DownloadInstrumentsOptions, InstrumentsOptions};
 use crate::client::{AsyncTradeSmart, utc_now};
 use crate::config::ClientConfig;
-use crate::env::{Environment, Platform};
+use crate::env::{Platform, ProcessEnvironment};
 use crate::error::Error;
 use crate::models::Exchange;
 use crate::testsupport::memory_transport::MemoryTransport;
@@ -214,7 +214,7 @@ async fn download_writes_the_file_and_sidecar_into_the_cache_folder() {
         "{head}"
     );
     assert!(
-        head.contains("\r\nuser-agent: tradesmart-rust/2.3.0\r\n"),
+        head.contains("\r\nuser-agent: tradesmart-rust/2.4.0\r\n"),
         "{head}"
     );
     assert!(!head.contains("authorization"), "{head}");

@@ -27,5 +27,5 @@ workspace = true
 
 # Exactly these two: the library's login command, and the runtime that waits for Ctrl+C.
 [dependencies]
-tradesmart = { path = "../tradesmart", version = "2.3.0", default-features = false, features = ["cli"] }
+tradesmart = { path = "../tradesmart", version = "2.4.0", default-features = false, features = ["cli"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "signal"] }

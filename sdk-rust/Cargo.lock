@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "examples"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "chrono",
  "futures-util",
@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "genmodels"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "prettyplease",
  "serde",
@@ -805,7 +805,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "livedriver"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "chrono",
  "rust_decimal",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "livetests"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "chrono",
  "futures-util",
@@ -1760,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "tradesmart"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "tradesmart-cli"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "tokio",
  "tradesmart",

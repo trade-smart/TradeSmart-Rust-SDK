@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::core::json::parse_json;
-use crate::env::{Environment, Platform};
+use crate::env::{Platform, ProcessEnvironment};
 use crate::raw::{RawObject, RawValue};
 
 mod cannot_run;
@@ -122,7 +122,7 @@ pub(crate) fn string(v: &RawValue) -> &str {
 }
 
 /// An isolated environment: a temporary folder holding the token file, home, cache and app-data locations (paths
-/// only, nothing created), with every other `TRADESMART_*` variable absent. As an [`Environment`] its home folder is
+/// only, nothing created), with every other `TRADESMART_*` variable absent. As a [`ProcessEnvironment`] its home folder is
 /// the `HOME` variable (`USERPROFILE` under Windows rules), its platform the host's unless set, and its current
 /// folder `<root>/cwd` unless set.
 pub(crate) struct FakeEnv {
@@ -181,7 +181,7 @@ impl FakeEnv {
     }
 }
 
-impl Environment for FakeEnv {
+impl ProcessEnvironment for FakeEnv {
     fn var_os(&self, name: &str) -> Option<std::ffi::OsString> {
         if let Some(value) = self.not_unicode.get(name) {
             return Some(value.clone());

@@ -239,7 +239,7 @@ fn debug_shows_the_client_id_and_state_never_the_token() {
     let shown = format!("{:?}", rig.stream);
     assert_eq!(
         shown,
-        r#"AsyncTradeSmartStream { client_id: "TEST123", state: DISCONNECTED }"#
+        r#"AsyncTradeSmartStream { client_id: "TEST123", environment: production, state: DISCONNECTED }"#
     );
     let options = format!("{:?}", StreamOptions::default().access_token(TOKEN));
     assert!(!options.contains(TOKEN), "{options}");

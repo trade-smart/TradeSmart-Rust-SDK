@@ -35,7 +35,7 @@ fn every_case() {
         let StreamMessage::ConnectAck(ack) = message else {
             panic!("{name}: {message:?}");
         };
-        match ack_verdict(&ack) {
+        match ack_verdict(&ack, "") {
             Ok(()) => assert!(accepted, "{name}"),
             Err(err) => {
                 assert!(!accepted, "{name}");

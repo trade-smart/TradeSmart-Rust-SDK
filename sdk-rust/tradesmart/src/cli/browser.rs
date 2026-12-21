@@ -4,11 +4,11 @@
 use std::process::{Command, Stdio};
 
 use crate::core::fields::py_strip;
-use crate::env::Environment;
+use crate::env::ProcessEnvironment;
 
 /// Opens `url` with the system's opener; `false` when none could be started. The opener hands the address to the
 /// browser and ends by itself: it is neither waited for nor stopped.
-pub(crate) fn open(env: &dyn Environment, url: &str) -> bool {
+pub(crate) fn open(env: &dyn ProcessEnvironment, url: &str) -> bool {
     let Some((program, args)) = browser_command(std::env::consts::OS, env, url) else {
         return false;
     };
@@ -27,7 +27,7 @@ pub(crate) fn open(env: &dyn Environment, url: &str) -> bool {
 /// plain `rundll32` only when `SystemRoot` is not set.
 pub(crate) fn browser_command(
     os: &str,
-    env: &dyn Environment,
+    env: &dyn ProcessEnvironment,
     url: &str,
 ) -> Option<(String, Vec<String>)> {
     match os {
@@ -42,7 +42,7 @@ pub(crate) fn browser_command(
 
 /// `%SystemRoot%\System32\rundll32.exe`, from the environment's `SystemRoot` (surrounding whitespace and trailing
 /// backslashes removed); `rundll32` when it is unset or blank.
-fn windows_rundll32(env: &dyn Environment) -> String {
+fn windows_rundll32(env: &dyn ProcessEnvironment) -> String {
     let root = env
         .var("SystemRoot")
         .map(|root| py_strip(&root).trim_end_matches(['\\', '/']).to_owned())
@@ -54,7 +54,7 @@ fn windows_rundll32(env: &dyn Environment) -> String {
 }
 
 /// Whether an X11 or Wayland display is set.
-fn has_display(env: &dyn Environment) -> bool {
+fn has_display(env: &dyn ProcessEnvironment) -> bool {
     ["DISPLAY", "WAYLAND_DISPLAY"]
         .iter()
         .any(|name| env.var_os(name).is_some_and(|value| !value.is_empty()))

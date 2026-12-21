@@ -57,6 +57,22 @@ messages and files. The differences:
 - **A link from `credentials.json` to another environment's saved keys** is reported as `<path>: the file is a link to
   another environment's saved keys (<name>); ...`, the saved-keys file's own message.
 
+## The sandbox
+
+- **`ClientConfig::environment` is an `Option<Environment>`**: `None` is "not set" (Python's `None`), `Some(Environment::Production)` and
+  `Some(Environment::Sandbox)` are the two values; `Environment` is `#[non_exhaustive]`. `ClientConfig::from_map` takes the key `environment`
+  as the text `production` or `sandbox` (`ConfigValue::Null` is "not set"; any other value, a blank text included, is refused).
+- **The login command named in a message is `tradesmart login`** (and `tradesmart login --sandbox`), not Python's `python -m tradesmart
+  login`; the conformance runner maps the one to the other. The sandbox login hint of a `from_env` error names the same
+  commands as production's, each with `--sandbox`.
+- **A stream built from a client** that is given a `StreamOptions::config` of the other environment is refused with
+  `Error::Configuration` (the text is not pinned by the contract; it ends with the fix: "...; leave environment unset in the
+  stream's config (or pass no config) and the stream takes the client's").
+- **The sandbox's INFO line** (`sandbox environment: REST host <host>`) is logged on the target `tradesmart` (Python's logger `tradesmart`).
+- **Saving over or removing a login of the other environment** judges the file with a bounded read of a file of any mode
+  (no owner or mode check), so a world-readable other-environment file is still refused; a file whose environment cannot be
+  read (not JSON, an unknown `environment`) is not judged and a login saves over it.
+
 ## Offline broker
 
 - **REST over loopback, or in memory.** `OfflineBroker::client()` talks to a real HTTP server on `127.0.0.1`, so the

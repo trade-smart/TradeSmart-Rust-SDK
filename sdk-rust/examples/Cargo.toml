@@ -67,6 +67,10 @@ name = "place_and_cancel"
 path = "src/bin/place_and_cancel.rs"
 
 [[bin]]
+name = "sandbox"
+path = "src/bin/sandbox.rs"
+
+[[bin]]
 name = "several_accounts"
 path = "src/bin/several_accounts.rs"
 

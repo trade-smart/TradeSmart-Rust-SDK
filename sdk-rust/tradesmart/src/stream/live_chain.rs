@@ -424,8 +424,8 @@ fn expiry_date(input: &TimeInput) -> Result<NaiveDate, Error> {
 impl AsyncTradeSmartStream {
     /// Watches one option series live (contract §9.9): its contracts from the script master of `exchange` (downloaded
     /// or reused like a client's, through the client's parsed-row cache), its values from the touchline messages; no
-    /// REST request is ever sent. `symbol` is the script master's `Symbol` (`NIFTY`; the SENSEX options on BFO are
-    /// `BSXOPT`), compared trimmed and ignoring case. `options` must give a strike, an underlying or both.
+    /// REST request is ever sent. `symbol` is the script master's `Symbol` (`NIFTY`; on BFO the common name, `SENSEX`,
+    /// or the code in the file, `BSXOPT`), compared trimmed and ignoring case. `options` must give a strike, an underlying or both.
     ///
     /// It returns once the contracts are read and the first window is subscribed (without a strike: once the
     /// underlying is subscribed or, when the stream already holds it with a known price, once that first window is).
@@ -471,6 +471,12 @@ impl AsyncTradeSmartStream {
         let core = ChainCore::new(inner, args, series);
         core.start(strike, inner).await?;
         Ok(LiveOptionChain { core })
+    }
+
+    /// The client the chains read the script master through, made on first use (tests).
+    #[cfg(test)]
+    pub(crate) fn script_client_for_test(&self) -> Result<AsyncTradeSmart, Error> {
+        self.inner.script_client()
     }
 
     /// Reads script masters for the chains through `client` (tests).
@@ -531,7 +537,7 @@ impl StreamInner {
         self.script_client
             .get_or_init(|| match &self.script_source {
                 ScriptSource::Client(client) => Ok(client.clone()),
-                ScriptSource::Build(config, env) => AsyncTradeSmart::with_deps(
+                ScriptSource::Build(config, env) => AsyncTradeSmart::with_deps_unannounced(
                     self.client_id.clone(),
                     ClientOptions::default().config((**config).clone()),
                     Arc::new(NoRest),

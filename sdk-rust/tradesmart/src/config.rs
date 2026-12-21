@@ -5,9 +5,21 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::core::redact::redact;
+use crate::environments::{Environment, bad_environment};
 use crate::error::Error;
 use crate::log::{SafeText, ts_warn};
 use crate::version::VERSION;
+
+/// The sandbox REST address (contract §6.8). Ask for the sandbox with [`ClientConfig::environment`] rather than
+/// setting the sandbox addresses by hand: a hand-set address stays in production's rules (variables, saved login).
+pub const SANDBOX_BASE_URL: &str = "https://kambala-uat.tradesmartonline.in/NorenWClientAPIV2";
+/// The sandbox stream address; see [`SANDBOX_BASE_URL`].
+pub const SANDBOX_WS_URL: &str = "wss://kambala-uat.tradesmartonline.in/NorenWSAPIExtra/";
+/// The sandbox login page address; see [`SANDBOX_BASE_URL`].
+pub const SANDBOX_AUTHORIZE_URL: &str =
+    "https://kambala-uat.tradesmartonline.in/OAuthlogin/authorize/oauth";
+/// The sandbox's script-master base address: production's, which the sandbox shares.
+pub const SANDBOX_SCRIPT_MASTER_BASE_URL: &str = "https://v2api.tradesmartonline.in";
 
 /// What a client does when its own rate limit says "wait" (contract §3.4).
 ///
@@ -79,6 +91,11 @@ pub struct ClientConfig {
     pub authorize_url: String,
     /// Script-master base URL (`http://` or `https://`).
     pub script_master_base_url: String,
+    /// The environment: `None` (the default) is not set, so `from_env` reads `TRADESMART_ENVIRONMENT`, else production;
+    /// `Some(Environment::Sandbox)` selects TradeSmart's sandbox (UAT) and replaces every address left at its
+    /// production default (contract §6.8). A client or stream keeps the resolved configuration, whose `environment`
+    /// is never `None`.
+    pub environment: Option<Environment>,
     /// Connect timeout (positive).
     pub connect_timeout: Duration,
     /// Read timeout (positive).
@@ -140,6 +157,7 @@ impl Default for ClientConfig {
             authorize_url: "https://v2api.tradesmartonline.in/OAuthlogin/authorize/oauth"
                 .to_owned(),
             script_master_base_url: "https://v2api.tradesmartonline.in".to_owned(),
+            environment: None,
             connect_timeout: Duration::from_secs(5),
             read_timeout: Duration::from_secs(10),
             max_retries: 2,
@@ -177,6 +195,7 @@ impl fmt::Debug for ClientConfig {
             .field("ws_url", &self.ws_url)
             .field("authorize_url", &self.authorize_url)
             .field("script_master_base_url", &self.script_master_base_url)
+            .field("environment", &self.environment)
             .field("connect_timeout", &self.connect_timeout)
             .field("read_timeout", &self.read_timeout)
             .field("max_retries", &self.max_retries)
@@ -464,6 +483,13 @@ impl ClientConfig {
             "ws_url" => self.ws_url = text(name, value)?,
             "authorize_url" => self.authorize_url = text(name, value)?,
             "script_master_base_url" => self.script_master_base_url = text(name, value)?,
+            "environment" => {
+                self.environment = match value {
+                    ConfigValue::Null => None,
+                    ConfigValue::Text(t) => Some(t.parse::<Environment>()?),
+                    _ => return Err(bad_environment()),
+                };
+            }
             "user_agent" => self.user_agent = text(name, value)?,
             "script_master_refresh_time" => self.script_master_refresh_time = text(name, value)?,
             "connect_timeout" => self.connect_timeout = duration(name, value, false)?,
@@ -545,11 +571,12 @@ impl ClientConfig {
 }
 
 /// The setting names of contract §12, in its table's order (the order `from_map` reports wrong types in).
-const SETTINGS: [&str; 29] = [
+const SETTINGS: [&str; 30] = [
     "base_url",
     "ws_url",
     "authorize_url",
     "script_master_base_url",
+    "environment",
     "connect_timeout",
     "read_timeout",
     "max_retries",
@@ -670,7 +697,7 @@ mod tests {
     fn default_is_valid_with_the_contract_defaults() {
         let cfg = ClientConfig::default();
         assert!(cfg.validate().is_ok());
-        assert_eq!(cfg.user_agent, "tradesmart-rust/2.3.0");
+        assert_eq!(cfg.user_agent, "tradesmart-rust/2.4.0");
         assert_eq!(cfg.connect_timeout, Duration::from_secs(5));
         assert_eq!(cfg.backoff_base, Duration::from_millis(500));
         assert_eq!(cfg.reconnect_max_attempts, Some(20));

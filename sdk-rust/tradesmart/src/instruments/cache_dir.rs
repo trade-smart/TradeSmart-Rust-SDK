@@ -5,14 +5,14 @@
 //! **and macOS** — the folders of the JavaScript, Java, .NET and Go SDKs, so the files are shared (no `dirs` crate:
 //! on macOS its cache folder is `~/Library/Caches`). A leading `~` (alone or before a separator) in `dest_dir` or
 //! `instruments_dir` is the home folder; a relative folder is made absolute against the current folder and cleaned
-//! lexically. Every variable and folder comes from the injected [`Environment`], so the rules of either platform are
+//! lexically. Every variable and folder comes from the injected [`ProcessEnvironment`], so the rules of either platform are
 //! tested on any host. Nothing here touches the file system.
 
 use std::path::{Path, PathBuf};
 
 use crate::config::ClientConfig;
 use crate::core::fields::py_strip;
-use crate::env::{Environment, Platform, env_value};
+use crate::env::{Platform, ProcessEnvironment, env_value};
 use crate::error::Error;
 use crate::token::{clean, home_relative, local_separators};
 
@@ -27,7 +27,7 @@ const CACHE_DIR_NAME: &str = "tradesmart";
 /// `Error::Configuration` naming the variable or setting (never its value) when a needed home or current folder is
 /// unknown or a path holds a NUL character.
 pub(crate) fn resolve_cache_dir(
-    env: &dyn Environment,
+    env: &dyn ProcessEnvironment,
     config: &ClientConfig,
 ) -> Result<PathBuf, Error> {
     if let Some(dir) = &config.instruments_dir {
@@ -66,7 +66,7 @@ pub(crate) fn resolve_cache_dir(
 ///
 /// As [`resolve_cache_dir`]; a `dest_dir` holding a NUL character is an `Error::Configuration`.
 pub(crate) fn script_master_target(
-    env: &dyn Environment,
+    env: &dyn ProcessEnvironment,
     config: &ClientConfig,
     code: &str,
     dest_dir: Option<&Path>,
@@ -79,7 +79,11 @@ pub(crate) fn script_master_target(
 }
 
 /// `folder` (named `setting` in errors) with a leading `~` expanded, made absolute.
-fn expanded_folder(env: &dyn Environment, folder: &Path, setting: &str) -> Result<PathBuf, Error> {
+fn expanded_folder(
+    env: &dyn ProcessEnvironment,
+    folder: &Path,
+    setting: &str,
+) -> Result<PathBuf, Error> {
     if folder.to_string_lossy().contains('\0') {
         return Err(Error::configuration(&format!(
             "{setting} is not a valid path"
@@ -100,7 +104,7 @@ fn expanded_folder(env: &dyn Environment, folder: &Path, setting: &str) -> Resul
 }
 
 /// The home folder, or `Error::Configuration` naming its variable when it is unknown.
-fn home(env: &dyn Environment) -> Result<PathBuf, Error> {
+fn home(env: &dyn ProcessEnvironment) -> Result<PathBuf, Error> {
     let platform = env.platform();
     let home = env.home_dir().and_then(|home| match home.to_str() {
         Some(text) => {
@@ -123,7 +127,7 @@ fn home(env: &dyn Environment) -> Result<PathBuf, Error> {
 }
 
 /// `path` made absolute against the environment's current folder and cleaned lexically.
-fn absolute(env: &dyn Environment, path: &Path) -> Result<PathBuf, Error> {
+fn absolute(env: &dyn ProcessEnvironment, path: &Path) -> Result<PathBuf, Error> {
     if path.is_absolute() {
         return Ok(clean(path));
     }

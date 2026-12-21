@@ -18,6 +18,7 @@ use crate::client::{
     SlicedOrderResult,
 };
 use crate::config::ClientConfig;
+use crate::environments::Environment;
 use crate::error::Error;
 use crate::greeks::OptionGreeks;
 use crate::instruments::{DownloadInstrumentsOptions, InstrumentRow, InstrumentsOptions};
@@ -65,7 +66,7 @@ use crate::time_input::TimeInput;
 /// # }
 /// ```
 ///
-/// `Debug` shows only the client id.
+/// `Debug` shows only the client id and the environment.
 #[derive(Clone)]
 pub struct TradeSmart {
     inner: Arc<Inner>,
@@ -136,7 +137,16 @@ impl TradeSmart {
         self.inner.client.client_id()
     }
 
-    /// The client's configuration (validated; `base_url` without trailing slashes).
+    /// The environment the client talks to, `production` or `sandbox`; see [`AsyncTradeSmart::environment`].
+    pub fn environment(&self) -> Environment {
+        self.inner.client.environment()
+    }
+
+    /// The client's resolved configuration (validated; `environment` set, the addresses the client uses, `base_url`
+    /// without trailing slashes).
+    ///
+    /// Reusing a sandbox client's configuration keeps the sandbox addresses even if you change its `environment` to
+    /// production (such a client logs a warning): build a production client from `ClientConfig::default()`.
     pub fn config(&self) -> &ClientConfig {
         self.inner.client.config()
     }
@@ -197,10 +207,11 @@ impl TradeSmart {
 }
 
 impl fmt::Debug for TradeSmart {
-    /// The client id only, never a token or key.
+    /// The client id and the environment only, never a token or key.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TradeSmart")
             .field("client_id", &self.client_id())
+            .field("environment", &format_args!("{}", self.environment()))
             .finish()
     }
 }

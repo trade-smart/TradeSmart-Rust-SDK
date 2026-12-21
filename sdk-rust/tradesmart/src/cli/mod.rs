@@ -27,11 +27,15 @@ use tokio::sync::Notify;
 
 use crate::config::ClientConfig;
 use crate::core::fields::py_strip;
-use crate::env::{Environment, Platform, ProcessEnv};
+use crate::env::{Platform, ProcessEnv, ProcessEnvironment};
+use crate::environments::{
+    ENVIRONMENT_VAR, Environment, VARIABLE_NOTE, environment_from_variable, refuse_logout,
+    variables_for,
+};
 use crate::token::keys::{
     delete_key_file, forget_keys, key_file_path, other_environment_link, saved_client_ids,
 };
-use crate::token::{TOKEN_FILE_VAR, resolve_token_path};
+use crate::token::resolve_token_path;
 use args::{Args, Command};
 use prompt::Restore;
 
@@ -230,7 +234,7 @@ pub fn run(
 /// What the command works with; the tests replace each part.
 pub(crate) struct CliIo<'a> {
     /// The variables, home folder, platform and current folder.
-    pub(crate) env: &'a dyn Environment,
+    pub(crate) env: &'a dyn ProcessEnvironment,
     /// The answers, one line each.
     pub(crate) stdin: &'a mut dyn BufRead,
     /// The command's messages and prompts.
@@ -285,6 +289,9 @@ pub(crate) fn run_with(args: Vec<OsString>, io: CliIo<'_>) -> i32 {
         io,
         rt: &runtime,
         echo_warned: false,
+        environment: Environment::Production,
+        variable_set: false,
+        by_variable: false,
     };
     let outcome = cli.run(args);
     let Cli { io, .. } = cli;
@@ -401,6 +408,14 @@ struct Cli<'a, 'r> {
     rt: &'r Runtime,
     /// Set once the warning that a key prompt will echo was shown.
     echo_warned: bool,
+    /// The environment of this run: the sandbox with `--sandbox` or `TRADESMART_ENVIRONMENT=sandbox`, else
+    /// production (decided before any command runs).
+    environment: Environment,
+    /// `TRADESMART_ENVIRONMENT` is set (not blank), with or without `--sandbox`: the save and logout refusals then say
+    /// to unset it first.
+    variable_set: bool,
+    /// `TRADESMART_ENVIRONMENT`, not `--sandbox`, decided the environment of the run.
+    by_variable: bool,
 }
 
 impl Cli<'_, '_> {
@@ -415,6 +430,12 @@ impl Cli<'_, '_> {
                 return Some(EXIT_USAGE);
             }
         };
+        if parsed.command != Command::Help {
+            if let Err(text) = self.choose_environment(&parsed) {
+                self.err(&text);
+                return Some(EXIT_USAGE);
+            }
+        }
         let result = match parsed.command {
             Command::Help => {
                 self.say(&args::help_text());
@@ -453,21 +474,26 @@ impl Cli<'_, '_> {
 
     // ---- the token file ----
 
-    /// The command's token file: `--token-file` (a leading `~` expanded, made absolute), else `TRADESMART_TOKEN_FILE`,
-    /// else the per-user default.
+    /// The command's token file: `--token-file` (a leading `~` expanded, made absolute), else the environment's token
+    /// file variable (`TRADESMART_TOKEN_FILE`, in the sandbox `TRADESMART_SANDBOX_TOKEN_FILE`),
+    /// else the environment's per-user default.
     fn token_file(&self, option: Option<&str>) -> Result<PathBuf, Stop> {
         let given = option.filter(|value| !value.is_empty());
+        let variable = variables_for(self.environment).token_file;
         let result = match given {
-            Some(value) => resolve_token_path(&TokenFileOption {
-                inner: self.io.env,
-                value,
-            }),
-            None => resolve_token_path(self.io.env),
+            Some(value) => resolve_token_path(
+                &TokenFileOption {
+                    inner: self.io.env,
+                    name: variable,
+                    value,
+                },
+                self.environment,
+            ),
+            None => resolve_token_path(self.io.env, self.environment),
         };
         result.map_err(|e| {
             let text = e.to_string();
-            if given.is_some() && text.starts_with(&format!("{TOKEN_FILE_VAR} is not a valid path"))
-            {
+            if given.is_some() && text.starts_with(&format!("{variable} is not a valid path")) {
                 usage("--token-file is not a valid path; give the token file's path")
             } else {
                 usage(text)
@@ -475,9 +501,50 @@ impl Cli<'_, '_> {
         })
     }
 
+    /// ` --sandbox` in the sandbox and nothing in production: the flag the commands named in messages carry.
+    pub(super) fn sandbox_flag(&self) -> &'static str {
+        match self.environment {
+            Environment::Sandbox => " --sandbox",
+            _ => "",
+        }
+    }
+
+    /// This command's login command as the installed command names itself: `tradesmart login` (`--sandbox` in the
+    /// sandbox).
+    pub(super) fn login_command(&self) -> String {
+        format!("{PROG} login{}", self.sandbox_flag())
+    }
+
+    /// Decides the environment of the run: `--sandbox`, else `TRADESMART_ENVIRONMENT`, else production. `Err` is the
+    /// usage error (exit 2, before any request): a bad variable is refused even with `--sandbox`, and `--sandbox` with
+    /// `TRADESMART_ENVIRONMENT=production` is a conflict.
+    fn choose_environment(&mut self, args: &Args) -> Result<(), String> {
+        let variable = environment_from_variable(self.io.env).map_err(|e| e.to_string())?;
+        self.variable_set = variable.is_some();
+        self.environment = match (args.sandbox, variable) {
+            (true, Some(Environment::Production)) => {
+                return Err(format!(
+                    "--sandbox conflicts with {ENVIRONMENT_VAR}=production; remove one"
+                ));
+            }
+            (true, _) => Environment::Sandbox,
+            (false, Some(chosen)) => {
+                self.by_variable = true;
+                chosen
+            }
+            (false, None) => Environment::Production,
+        };
+        Ok(())
+    }
+
+    /// The note saying `TRADESMART_ENVIRONMENT` chose the sandbox (contract §6.6); `None` otherwise.
+    pub(super) fn variable_note(&self) -> Option<&'static str> {
+        (self.environment == Environment::Sandbox && self.by_variable).then_some(VARIABLE_NOTE)
+    }
+
     /// Whether `path` is the token file `from_env` reads (letter case ignored under Windows rules).
     fn is_default_token_file(&self, path: &Path) -> bool {
-        let Ok(default) = resolve_token_path(self.io.env) else {
+        let Ok(default) = resolve_token_path(self.io.env, self.environment) else {
             return false;
         };
         if self.platform().windows_rules() {
@@ -488,18 +555,27 @@ impl Cli<'_, '_> {
     }
 
     /// `tradesmart logout --forget-keys`, naming `path` when it is not the default token file.
-    fn forget_command(&self, path: &Path) -> String {
-        let mut command = format!("{PROG} logout");
+    fn forget_command(&self, path: &Path) -> login::Printed {
+        let mut command = format!("{PROG} logout{}", self.sandbox_flag());
+        let mut powershell_only = false;
         if !self.is_default_token_file(path) {
-            let (arg, _) = login::command_arg(&path.display().to_string(), self.platform());
+            let (arg, only) = login::command_arg(&path.display().to_string(), self.platform());
             command.push_str(" --token-file ");
             command.push_str(&arg);
+            powershell_only = only;
         }
         command.push_str(" --forget-keys");
-        command
+        login::Printed {
+            text: command,
+            powershell_only,
+        }
     }
 
     fn token_path(&mut self, args: &Args) -> Result<i32, Stop> {
+        if let Some(note) = self.variable_note() {
+            // On stderr: stdout stays the bare path.
+            self.err(note);
+        }
         let path = self.token_file(args.token_file.as_deref())?;
         self.say(&path.display().to_string());
         Ok(EXIT_OK)
@@ -508,17 +584,27 @@ impl Cli<'_, '_> {
     // ---- logout ----
 
     fn logout(&mut self, args: &Args) -> Result<i32, Stop> {
+        if let Some(note) = self.variable_note() {
+            self.err(note);
+        }
         let path = self.token_file(args.token_file.as_deref())?;
+        // Never remove the other environment's login, nor its keys (`--forget-keys` included).
+        if let Some(why) =
+            refuse_logout(&path, self.environment, self.platform(), self.variable_set)
+        {
+            self.err(&why);
+            return Ok(EXIT_FAILED);
+        }
         let mut status = self.remove_login(&path);
         if !args.forget_keys {
             return Ok(status);
         }
-        let keys_path = key_file_path(&path);
+        let keys_path = key_file_path(&path, self.environment);
         match args.client_id.as_deref() {
             Some(client_id) => {
                 // Never blank: the arguments refuse it.
                 let client_id = py_strip(client_id).to_owned();
-                if let Some(problem) = other_environment_link(&keys_path) {
+                if let Some(problem) = other_environment_link(&keys_path, self.environment) {
                     // Forgetting one id would rewrite that file under this name.
                     self.err(&format!("Cannot forget the keys of {client_id}: {problem}"));
                     return Ok(EXIT_FAILED);
@@ -553,7 +639,12 @@ impl Cli<'_, '_> {
     }
 
     /// Removes the saved keys of one client id.
-    fn forget_client_keys(&mut self, keys_path: &Path, client_id: &str, forget: &str) -> i32 {
+    fn forget_client_keys(
+        &mut self,
+        keys_path: &Path,
+        client_id: &str,
+        forget: &login::Printed,
+    ) -> i32 {
         match forget_keys(keys_path, client_id, self.platform()) {
             Ok(true) => {
                 self.say(&format!(
@@ -578,9 +669,10 @@ impl Cli<'_, '_> {
                 EXIT_FAILED
             }
             Err(e) => {
+                let run = forget.backticked(None, self.platform());
                 self.err(&format!(
-                    "Cannot forget the keys of {client_id}: {e}. Run `{forget}` (without --client-id) to remove the \
-                     whole file."
+                    "Cannot forget the keys of {client_id}: {e}. Run {run} (without --client-id) to remove the whole \
+                     file."
                 ));
                 EXIT_FAILED
             }
@@ -639,17 +731,19 @@ fn delete_file(path: &Path) -> Result<bool, String> {
     }
 }
 
-/// An environment whose `TRADESMART_TOKEN_FILE` is the `--token-file` option's value.
+/// An environment whose token file variable (`name`: `TRADESMART_TOKEN_FILE`, in the sandbox
+/// `TRADESMART_SANDBOX_TOKEN_FILE`) is the `--token-file` option's value.
 struct TokenFileOption<'a> {
-    inner: &'a dyn Environment,
+    inner: &'a dyn ProcessEnvironment,
+    name: &'a str,
     value: &'a str,
 }
 
-impl Environment for TokenFileOption<'_> {
-    /// The option's value for `TRADESMART_TOKEN_FILE` (the name ignoring letter case under Windows rules).
+impl ProcessEnvironment for TokenFileOption<'_> {
+    /// The option's value for the token file variable (the name ignoring letter case under Windows rules).
     fn var_os(&self, name: &str) -> Option<OsString> {
-        let is_option = name == TOKEN_FILE_VAR
-            || (self.inner.platform().windows_rules() && name.eq_ignore_ascii_case(TOKEN_FILE_VAR));
+        let is_option = name == self.name
+            || (self.inner.platform().windows_rules() && name.eq_ignore_ascii_case(self.name));
         if is_option {
             Some(OsString::from(self.value))
         } else {

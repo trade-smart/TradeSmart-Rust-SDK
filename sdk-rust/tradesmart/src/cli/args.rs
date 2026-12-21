@@ -34,6 +34,8 @@ pub(super) struct Args {
     pub(super) no_browser: bool,
     pub(super) no_save_keys: bool,
     pub(super) forget_keys: bool,
+    /// `--sandbox`: the command works in the sandbox environment (contract §6.8).
+    pub(super) sandbox: bool,
 }
 
 impl Args {
@@ -48,6 +50,7 @@ impl Args {
             no_browser: false,
             no_save_keys: false,
             forget_keys: false,
+            sandbox: false,
         }
     }
 }
@@ -71,9 +74,10 @@ fn valued(command: Command) -> &'static [&'static str] {
 /// The options without a value, per command.
 fn flags(command: Command) -> &'static [&'static str] {
     match command {
-        Command::Login => &["--no-browser", "--no-save-keys"],
-        Command::Logout => &["--forget-keys"],
-        Command::TokenPath | Command::Help => &[],
+        Command::Login => &["--no-browser", "--no-save-keys", "--sandbox"],
+        Command::Logout => &["--forget-keys", "--sandbox"],
+        Command::TokenPath => &["--sandbox"],
+        Command::Help => &[],
     }
 }
 
@@ -116,6 +120,7 @@ pub(super) fn parse(argv: Vec<OsString>) -> Result<Args, String> {
             match name {
                 "--no-browser" => args.no_browser = true,
                 "--no-save-keys" => args.no_save_keys = true,
+                "--sandbox" => args.sandbox = true,
                 _ => args.forget_keys = true,
             }
             continue;
@@ -223,11 +228,20 @@ pub(super) fn help_text() -> String {
         "  logout       delete the saved token file (and, with --forget-keys, the saved keys)".to_owned(),
         String::new(),
         "All commands:".to_owned(),
-        "  --token-file PATH   token file to use instead of TRADESMART_TOKEN_FILE or the per-user default".to_owned(),
+        "  --token-file PATH   token file to use instead of TRADESMART_TOKEN_FILE (with --sandbox".to_owned(),
+        "                      TRADESMART_SANDBOX_TOKEN_FILE) or the per-user default".to_owned(),
+        "  --sandbox           work in the TradeSmart sandbox (UAT): its login page, sandbox-token.json and".to_owned(),
+        "                      sandbox-credentials.json, and only the TRADESMART_SANDBOX_* variables".to_owned(),
+        "                      (TRADESMART_SANDBOX_TOKEN_FILE, TRADESMART_SANDBOX_CLIENT_ID,".to_owned(),
+        "                      TRADESMART_SANDBOX_APP_KEY, TRADESMART_SANDBOX_SECRET_KEY);".to_owned(),
+        "                      TRADESMART_ENVIRONMENT=sandbox does the same; the sandbox never touches the".to_owned(),
+        "                      production files".to_owned(),
         String::new(),
         "login:".to_owned(),
-        "  --client-id ID      your TradeSmart client id (else TRADESMART_CLIENT_ID)".to_owned(),
-        "  --app-key KEY       your app's App Key; prefer TRADESMART_APP_KEY or the prompt".to_owned(),
+        "  --client-id ID      your TradeSmart client id (else TRADESMART_CLIENT_ID; with --sandbox".to_owned(),
+        "                      TRADESMART_SANDBOX_CLIENT_ID)".to_owned(),
+        "  --app-key KEY       your app's App Key; prefer TRADESMART_APP_KEY (with --sandbox".to_owned(),
+        "                      TRADESMART_SANDBOX_APP_KEY) or the prompt".to_owned(),
         "                      (command-line arguments are visible to other local users)".to_owned(),
         "  --port PORT         local port of the redirect URL http://127.0.0.1:PORT/callback; must".to_owned(),
         format!("                      match the Redirect URL registered with TradeSmart (default {port})"),
@@ -244,7 +258,8 @@ pub(super) fn help_text() -> String {
         "                      every client id when --client-id is not given".to_owned(),
         "  --client-id ID      with --forget-keys: forget only the keys of this client id".to_owned(),
         String::new(),
-        "The secret key is read from TRADESMART_SECRET_KEY, the saved keys or a prompt without echo.".to_owned(),
+        "The secret key is read from TRADESMART_SECRET_KEY (with --sandbox TRADESMART_SANDBOX_SECRET_KEY),".to_owned(),
+        "the saved keys or a prompt without echo.".to_owned(),
         "Exit codes: 0 success, 1 login failed or cancelled, 2 usage or configuration error.".to_owned(),
     ]
     .join("\n")

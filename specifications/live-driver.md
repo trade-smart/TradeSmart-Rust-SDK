@@ -40,7 +40,10 @@ match, limits check, pacing, circuit breakers, caps, the stop file) stays in the
 re-checked before every place and modify. A driver never decides whether an order may be sent.
 
 The driver builds its client from the same `TRADESMART_*` environment variables and the same saved
-login as the SDK's own live tests, and never writes them anywhere.
+login as the SDK's own live tests, and never writes them anywhere. A driver never follows the
+clients' sandbox switch (`sdk-behaviour.md` 6.8): the harness passes no `TRADESMART_ENVIRONMENT` or
+`TRADESMART_SANDBOX_*` variable to a driver (the live-SDK compose file names none; the JavaScript
+driver also drops any it inherits). A new driver must not pass them either.
 
 **Order rate (mock session only).** When the owner's mock-only rate switch is on
 (`TRADESMART_LIVE_MOCK_ORDER_RATE`; the harness checks it, the driver
@@ -63,7 +66,7 @@ The first line the driver writes, once its client is built:
 
 - `sdk`: the SDK's name (`python`, `javascript`, `java`, `dotnet`, `go`, `rust`), `version`: its version.
 - `environment`: the environment the client was built for (`uat` or `production`, the
-  `TRADESMART_ENV` name; `production` when it is unset).
+  `TRADESMART_ENV` name; `production` when it is unset; never the sandbox switch's `environment`).
 - `client_id`: the account the client holds. This is the **one place** a driver writes an account
   id (see "What a driver must not do"). The harness compares it, ignoring letter case, with
   `TRADESMART_LIVE_ORDER_ACCOUNT` and with its own Python client's id, and refuses to start on a

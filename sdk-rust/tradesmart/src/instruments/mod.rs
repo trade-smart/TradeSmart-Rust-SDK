@@ -245,7 +245,7 @@ impl ScriptMaster {
         }
         let connector = TcpTlsConnect::new(&[])
             .map_err(|_| Error::configuration("the TLS configuration could not be built"))?
-            .with_proxy(ProxySettings::from_env(client.environment().as_ref()));
+            .with_proxy(ProxySettings::from_env(client.process_env().as_ref()));
         let fetch: Arc<dyn Fetch> = Arc::new(NetFetch {
             config: Arc::new(client.config().clone()),
             connector: Arc::new(connector),
@@ -278,7 +278,7 @@ impl ScriptMaster {
     ) -> Result<PathBuf, Error> {
         let code = exchange_code(exchange)?; // checked before any path is built
         let config = client.config();
-        let target = script_master_target(client.environment().as_ref(), config, code, dest_dir)?;
+        let target = script_master_target(client.process_env().as_ref(), config, code, dest_dir)?;
         if self.decide(client, &target, force).await?.0 == Freshness::UseCached {
             log_current(code);
             return Ok(target);

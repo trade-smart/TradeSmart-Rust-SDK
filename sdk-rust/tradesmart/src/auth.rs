@@ -8,6 +8,7 @@ use ring::digest;
 
 use crate::config::ClientConfig;
 use crate::core::fields::{field_str, py_strip};
+use crate::environments::{Environment, login_hint, resolve_config};
 use crate::error::Error;
 use crate::raw::{RawObject, RawValue};
 use crate::secret::Secret;
@@ -55,12 +56,18 @@ fn hex_digit(nibble: u8) -> char {
 /// The login page address the user opens in a browser (contract §6.1): `config.authorize_url` followed by
 /// `?client_id=` and the app key percent-encoded (every byte other than `A-Z a-z 0-9 - . _ ~` is encoded).
 ///
+/// The configuration's environment is resolved first, as a client does (contract §6.8): in the sandbox an
+/// `authorize_url` left at its production default becomes the sandbox login page, and the production host is refused.
+///
 /// # Errors
 ///
-/// `Error::Configuration` when `app_key` is empty or `config.authorize_url` does not start with `http://` or
-/// `https://`.
+/// `Error::Configuration` when `app_key` is empty, the sandbox is asked for with a production host in `authorize_url`
+/// (or `base_url`, `ws_url`), or `config.authorize_url` does not start with `http://` or `https://`.
 pub fn build_authorize_url(config: &ClientConfig, app_key: &str) -> Result<String, Error> {
-    let base = &config.authorize_url;
+    // The environment decides the address (as a client resolves it): a sandbox configuration never gets the
+    // production login page, and the production host is refused in the sandbox.
+    let resolved = resolve_config(config, None, Environment::Production)?;
+    let base = &resolved.authorize_url;
     if !(base.starts_with("http://") || base.starts_with("https://")) {
         return Err(Error::configuration(
             "authorize_url must start with http:// or https://",
@@ -291,6 +298,7 @@ pub(crate) fn check_expiry(
     check: bool,
     now: DateTime<Utc>,
     endpoint: &str,
+    environment: Environment,
 ) -> Result<(), Error> {
     if !check || !token.is_expired(now) {
         return Ok(());
@@ -298,7 +306,7 @@ pub(crate) fn check_expiry(
     let message = format!(
         "Access token expired at {} (tokens are valid until 06:00 IST); log in again: {}",
         crate::token::store::token_time_text(&token.expires_at()),
-        crate::env::LOGIN_HINT
+        login_hint(environment)
     );
     Err(Error::authentication(crate::error::ApiError::new(
         &message, endpoint, None, None, None, None,
@@ -344,9 +352,18 @@ mod tests {
     fn the_one_expiry_check_names_the_expiry_the_endpoint_and_the_login() {
         let tok = AccessToken::new(TOKEN, at("2026-11-10T10:00:00+05:30")).unwrap();
         let after = at("2026-11-11T06:00:00+05:30");
-        assert!(check_expiry(&tok, true, after - TimeDelta::seconds(1), "Limits").is_ok());
-        assert!(check_expiry(&tok, false, after, "Limits").is_ok());
-        let err = check_expiry(&tok, true, after, "Limits").unwrap_err();
+        assert!(
+            check_expiry(
+                &tok,
+                true,
+                after - TimeDelta::seconds(1),
+                "Limits",
+                Environment::Production
+            )
+            .is_ok()
+        );
+        assert!(check_expiry(&tok, false, after, "Limits", Environment::Production).is_ok());
+        let err = check_expiry(&tok, true, after, "Limits", Environment::Production).unwrap_err();
         assert!(err.is_authentication(), "{err}");
         let api = err.as_api().unwrap();
         assert_eq!(api.endpoint, "Limits");
@@ -359,7 +376,7 @@ mod tests {
                 crate::env::LOGIN_HINT
             )
         );
-        let err = check_expiry(&tok, true, after, "").unwrap_err();
+        let err = check_expiry(&tok, true, after, "", Environment::Production).unwrap_err();
         assert_eq!(err.as_api().unwrap().endpoint, "");
     }
 
@@ -388,6 +405,31 @@ mod tests {
         assert_eq!(
             build_authorize_url(&config, "K").unwrap(),
             "http://127.0.0.1:9/auth?client_id=K"
+        );
+    }
+
+    #[test]
+    fn authorize_url_of_a_sandbox_config_is_the_sandbox_login_page() {
+        // The free function follows the configuration's environment, as a client does.
+        let config = ClientConfig {
+            environment: Some(Environment::Sandbox),
+            ..ClientConfig::default()
+        };
+        let url = build_authorize_url(&config, "K").unwrap();
+        assert!(
+            url.starts_with(crate::config::SANDBOX_AUTHORIZE_URL),
+            "{url}"
+        );
+        assert!(url.ends_with("?client_id=K"), "{url}");
+        let production = ClientConfig {
+            environment: Some(Environment::Sandbox),
+            authorize_url: "https://v2api.tradesmartonline.in/OAuthlogin/x".to_owned(),
+            ..ClientConfig::default()
+        };
+        let err = build_authorize_url(&production, "K").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "environment 'sandbox' cannot use the production host in authorize_url"
         );
     }
 

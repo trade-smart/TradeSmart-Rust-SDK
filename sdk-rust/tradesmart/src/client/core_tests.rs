@@ -14,7 +14,8 @@ use super::{
 };
 use crate::auth::AccessToken;
 use crate::config::ClientConfig;
-use crate::env::Environment;
+use crate::env::ProcessEnvironment;
+use crate::environments::Environment;
 use crate::error::Error;
 use crate::payload::Payload;
 use crate::raw::RawValue;
@@ -823,7 +824,10 @@ fn generate_session_errors_follow_the_contract() {
     assert!(err.is_authentication(), "{err}");
     assert_eq!(
         err.as_api().unwrap().message,
-        "GenAcsTok failed: Invalid code"
+        format!(
+            "GenAcsTok failed: Invalid code (this client: production, {})",
+            crate::environments::display_host(&config().base_url)
+        )
     );
     assert_eq!(transport.count(), 1);
     // No emsg.
@@ -832,7 +836,10 @@ fn generate_session_errors_follow_the_contract() {
     let err = tokio_test(c.generate_session("code")).unwrap_err();
     assert_eq!(
         err.as_api().unwrap().message,
-        "GenAcsTok failed (no error message from the server)"
+        format!(
+            "GenAcsTok failed (no error message from the server) (this client: production, {})",
+            crate::environments::display_host(&config().base_url)
+        )
     );
     // Unknown outcome and an unreadable success: the code is single-use.
     let (c, transport) = client_with(keys());
@@ -882,7 +889,10 @@ fn debug_shows_the_client_id_only() {
             .secret_key(Secret::new("secret-value")),
     );
     let text = format!("{c:?}");
-    assert_eq!(text, format!(r#"AsyncTradeSmart {{ client_id: "{ID}" }}"#));
+    assert_eq!(
+        text,
+        format!(r#"AsyncTradeSmart {{ client_id: "{ID}", environment: production }}"#)
+    );
     let o = options()
         .app_key("app-key-value")
         .secret_key(Secret::new("secret-value"));
@@ -944,7 +954,7 @@ fn from_env_reads_the_saved_login_also_inside_a_runtime() {
     use crate::token::StoredLogin;
     use crate::token::store::write_token_file;
     let env = test_env();
-    let path = crate::token::resolve_token_path(&env).unwrap();
+    let path = crate::token::resolve_token_path(&env, Environment::Production).unwrap();
     let issued = utc_now().with_timezone(&crate::time_input::IST);
     let login = StoredLogin {
         client_id: ID.to_owned(),
@@ -952,7 +962,7 @@ fn from_env_reads_the_saved_login_also_inside_a_runtime() {
         issued_at: issued,
         expires_at: crate::auth::next_expiry(&issued).unwrap(),
     };
-    write_token_file(&path, &login, env.platform()).unwrap();
+    write_token_file(&path, &login, env.platform(), Environment::Production).unwrap();
     let env = Arc::new(env);
     // Outside a runtime the file is read directly; inside one on a blocking thread.
     let c = AsyncTradeSmart::from_env_deps(

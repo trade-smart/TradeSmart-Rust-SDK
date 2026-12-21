@@ -30,6 +30,7 @@ use super::TradeSmart;
 use super::runtime::{BlockingRuntime, wait_on_this_thread};
 use crate::auth::AccessToken;
 use crate::config::ClientConfig;
+use crate::environments::Environment;
 use crate::error::Error;
 use crate::log::{SafeText, ts_warn};
 use crate::models::StreamState;
@@ -609,7 +610,7 @@ const STOPPED_BEFORE: &str = "stream stopped before the request was processed";
 /// # }
 /// ```
 ///
-/// `Debug` shows only the client id and the state, never the token.
+/// `Debug` shows only the client id, the environment and the state, never the token.
 #[derive(Clone)]
 pub struct TradeSmartStream {
     inner: Arc<Inner>,
@@ -786,6 +787,17 @@ impl TradeSmartStream {
     /// How long a live-chain call waits.
     pub(super) fn chain_wait(&self) -> Duration {
         self.inner.chain_wait
+    }
+
+    /// The stream address and the token text of the connection (tests only).
+    #[cfg(test)]
+    pub(crate) fn address_and_token(&self) -> (String, String) {
+        self.inner.stream.address_and_token()
+    }
+
+    /// The environment the stream talks to, `production` or `sandbox`; see [`AsyncTradeSmartStream::environment`].
+    pub fn environment(&self) -> Environment {
+        self.inner.stream.environment()
     }
 
     /// The client id.
@@ -1017,10 +1029,11 @@ impl TradeSmartStream {
 }
 
 impl fmt::Debug for TradeSmartStream {
-    /// The client id and the state only, never the token.
+    /// The client id, the environment and the state only, never the token.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TradeSmartStream")
             .field("client_id", &self.client_id())
+            .field("environment", &format_args!("{}", self.environment()))
             .field("state", &format_args!("{}", self.state().as_str()))
             .finish()
     }

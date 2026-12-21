@@ -114,7 +114,7 @@ fn try_symlink(target: &Path, link: &Path) -> bool {
 fn the_file_is_beside_the_token_file() {
     let token = Path::new("some").join("folder").join("token.json");
     assert_eq!(
-        key_file_path(&token),
+        key_file_path(&token, Environment::Production),
         Path::new("some").join("folder").join("credentials.json")
     );
     assert_eq!(KEY_FILE_NAME, "credentials.json");
@@ -589,9 +589,17 @@ fn a_link_to_another_environments_keys_is_refused() {
 fn the_other_environment_link_check_stands_on_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(KEY_FILE_NAME);
-    assert_eq!(other_environment_link(&path), None, "no file");
+    assert_eq!(
+        other_environment_link(&path, Environment::Production),
+        None,
+        "no file"
+    );
     save_keys(&path, CLIENT, &app(APP), host()).unwrap();
-    assert_eq!(other_environment_link(&path), None, "a plain file");
+    assert_eq!(
+        other_environment_link(&path, Environment::Production),
+        None,
+        "a plain file"
+    );
 
     let links = tempfile::tempdir().unwrap();
     let other = links.path().join("uat-credentials.json");
@@ -600,7 +608,7 @@ fn the_other_environment_link_check_stands_on_its_own() {
     if !try_symlink(&other, &linked) {
         return cannot_run("the host cannot create symbolic links (Windows without the privilege)");
     }
-    let err = other_environment_link(&linked).unwrap();
+    let err = other_environment_link(&linked, Environment::Production).unwrap();
     assert_eq!(err.path, linked);
     assert_eq!(
         err.why,
@@ -614,23 +622,26 @@ fn the_other_environment_link_check_stands_on_its_own() {
     let chained_dir = tempfile::tempdir().unwrap();
     let chained = chained_dir.path().join(KEY_FILE_NAME);
     assert!(try_symlink(&middle, &chained));
-    assert!(other_environment_link(&chained).is_some());
+    assert!(other_environment_link(&chained, Environment::Production).is_some());
     let dangling_dir = tempfile::tempdir().unwrap();
     let dangling = dangling_dir.path().join(KEY_FILE_NAME);
     assert!(try_symlink(
         &links.path().join("gone-credentials.json"),
         &dangling
     ));
-    assert!(other_environment_link(&dangling).is_some());
+    assert!(other_environment_link(&dangling, Environment::Production).is_some());
     // A link to any other name, or to a `credentials.json` elsewhere, is followed.
     let plain_dir = tempfile::tempdir().unwrap();
     let plain = plain_dir.path().join(KEY_FILE_NAME);
     assert!(try_symlink(&middle.with_file_name("shared.json"), &plain));
-    assert_eq!(other_environment_link(&plain), None);
+    assert_eq!(
+        other_environment_link(&plain, Environment::Production),
+        None
+    );
     let same_dir = tempfile::tempdir().unwrap();
     let same = same_dir.path().join(KEY_FILE_NAME);
     assert!(try_symlink(&path, &same));
-    assert_eq!(other_environment_link(&same), None);
+    assert_eq!(other_environment_link(&same, Environment::Production), None);
 }
 
 // ---- forget and delete ----

@@ -20,7 +20,8 @@ use bytes::Bytes;
 
 use crate::blocking::TradeSmart;
 use crate::client::{AsyncTradeSmart, FromEnvOptions};
-use crate::env::{Environment, Platform, ProcessEnv};
+use crate::env::{Platform, ProcessEnv, ProcessEnvironment};
+use crate::environments::Environment;
 use crate::error::Error;
 use crate::net::failure::TransportFailure;
 use crate::net::pool::SendOptions;
@@ -113,9 +114,11 @@ pub fn same_saved_token(a: &Path, b: &Path) -> Result<bool, Error> {
     same_saved_token_in(&ProcessEnv, a, b)
 }
 
-fn same_saved_token_in(env: &dyn Environment, a: &Path, b: &Path) -> Result<bool, Error> {
+fn same_saved_token_in(env: &dyn ProcessEnvironment, a: &Path, b: &Path) -> Result<bool, Error> {
     let now = crate::client::utc_now();
-    let Some(first) = crate::token::store::read_token_file(a, now, env.platform())? else {
+    let Some(first) =
+        crate::token::store::read_token_file(a, now, env.platform(), Environment::Production)?
+    else {
         return Ok(false);
     };
     is_saved_token_in(env, &first.access_token, b)
@@ -135,36 +138,37 @@ pub fn is_saved_token(token: &crate::Secret, file: &Path) -> Result<bool, Error>
 }
 
 fn is_saved_token_in(
-    env: &dyn Environment,
+    env: &dyn ProcessEnvironment,
     token: &crate::Secret,
     file: &Path,
 ) -> Result<bool, Error> {
     let now = crate::client::utc_now();
-    match crate::token::store::read_token_file(file, now, env.platform())? {
+    match crate::token::store::read_token_file(file, now, env.platform(), Environment::Production)?
+    {
         Some(saved) => Ok(saved.access_token == *token),
         None => Ok(false),
     }
 }
 
-fn standard_token_file_in(base: Arc<dyn Environment>) -> Result<PathBuf, Error> {
+fn standard_token_file_in(base: Arc<dyn ProcessEnvironment>) -> Result<PathBuf, Error> {
     let unset = TokenFileOverlay {
         base,
         token_file: None,
     };
-    crate::token::resolve_token_path(&unset)
+    crate::token::resolve_token_path(&unset, Environment::Production)
 }
 
-fn token_file_of_in(base: Arc<dyn Environment>, value: &str) -> Result<PathBuf, Error> {
+fn token_file_of_in(base: Arc<dyn ProcessEnvironment>, value: &str) -> Result<PathBuf, Error> {
     let given = TokenFileOverlay {
         base,
         token_file: Some(OsString::from(value)),
     };
-    crate::token::resolve_token_path(&given)
+    crate::token::resolve_token_path(&given, Environment::Production)
 }
 
 fn from_env_in(
     options: FromEnvOptions,
-    base: Arc<dyn Environment>,
+    base: Arc<dyn ProcessEnvironment>,
     token_file: &Path,
 ) -> Result<AsyncTradeSmart, Error> {
     let env = TokenFileOverlay {
@@ -174,19 +178,26 @@ fn from_env_in(
     AsyncTradeSmart::from_env_deps(options, Arc::new(env), None)
 }
 
-/// `base` with `TRADESMART_TOKEN_FILE` answered by `token_file` (`None`: unset).
+/// `base` with `TRADESMART_TOKEN_FILE` answered by `token_file` (`None`: unset), and `TRADESMART_ENVIRONMENT` unset: the
+/// driver's addresses are given by hand and follow production's rules (contract §6.8), whatever the shell says.
 struct TokenFileOverlay {
-    base: Arc<dyn Environment>,
+    base: Arc<dyn ProcessEnvironment>,
     token_file: Option<OsString>,
 }
 
-impl Environment for TokenFileOverlay {
+impl ProcessEnvironment for TokenFileOverlay {
     fn var_os(&self, name: &str) -> Option<OsString> {
         let token_variable = match self.base.platform() {
             Platform::Windows => name.eq_ignore_ascii_case(crate::token::TOKEN_FILE_VAR),
             Platform::Posix => name == crate::token::TOKEN_FILE_VAR,
         };
-        if token_variable {
+        let environment_variable = match self.base.platform() {
+            Platform::Windows => name.eq_ignore_ascii_case(crate::environments::ENVIRONMENT_VAR),
+            Platform::Posix => name == crate::environments::ENVIRONMENT_VAR,
+        };
+        if environment_variable {
+            None
+        } else if token_variable {
             self.token_file.clone()
         } else {
             self.base.var_os(name)
@@ -461,7 +472,7 @@ mod tests {
             expires_at: crate::auth::next_expiry(&issued).unwrap(),
         };
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        write_token_file(path, &login, env.platform()).unwrap();
+        write_token_file(path, &login, env.platform(), Environment::Production).unwrap();
     }
 
     fn token_of(client: &AsyncTradeSmart) -> String {
@@ -472,9 +483,9 @@ mod tests {
     fn the_standard_token_file_is_the_sdks_own_and_ignores_the_variable() {
         // The test environment sets TRADESMART_TOKEN_FILE; without it the SDK's rule gives the per-user default.
         let mut plain = test_env();
-        let named = crate::token::resolve_token_path(&plain).unwrap();
+        let named = crate::token::resolve_token_path(&plain, Environment::Production).unwrap();
         plain.remove("TRADESMART_TOKEN_FILE");
-        let expected = crate::token::resolve_token_path(&plain).unwrap();
+        let expected = crate::token::resolve_token_path(&plain, Environment::Production).unwrap();
         assert_ne!(named, expected);
         assert!(
             expected.ends_with(Path::new("tradesmart").join("token.json")),
@@ -490,7 +501,7 @@ mod tests {
         let env = test_env();
         let cwd = env.cwd();
         let home = env.home();
-        let base: Arc<dyn Environment> = Arc::new(env);
+        let base: Arc<dyn ProcessEnvironment> = Arc::new(env);
         assert_eq!(
             token_file_of_in(Arc::clone(&base), "sub/uat-token.json").unwrap(),
             cwd.join("sub").join("uat-token.json")
@@ -505,13 +516,13 @@ mod tests {
     #[test]
     fn the_client_reads_the_given_token_file_not_the_standard_one() {
         let mut env = test_env();
-        let standard = crate::token::resolve_token_path(&env).unwrap();
+        let standard = crate::token::resolve_token_path(&env, Environment::Production).unwrap();
         let uat = standard.with_file_name("uat-token.json");
         save(&env, &standard, "production-token");
         save(&env, &uat, "uat-token");
         // Even a variable that names the production file is overridden for this client.
         env.set("TRADESMART_TOKEN_FILE", &standard.to_string_lossy());
-        let base: Arc<dyn Environment> = Arc::new(env);
+        let base: Arc<dyn ProcessEnvironment> = Arc::new(env);
         let client = from_env_in(FromEnvOptions::default(), Arc::clone(&base), &uat).unwrap();
         assert_eq!(client.client_id(), ID);
         assert_eq!(token_of(&client), "uat-token");
@@ -524,7 +535,7 @@ mod tests {
     #[test]
     fn a_missing_token_file_fails_closed_and_never_falls_back_to_production() {
         let env = test_env();
-        let standard = crate::token::resolve_token_path(&env).unwrap();
+        let standard = crate::token::resolve_token_path(&env, Environment::Production).unwrap();
         save(&env, &standard, "production-token");
         let missing = standard.with_file_name("uat-token.json");
         let error = from_env_in(FromEnvOptions::default(), Arc::new(env), &missing).unwrap_err();
@@ -541,7 +552,7 @@ mod tests {
     #[test]
     fn two_files_holding_the_same_token_are_the_same_login() {
         let env = test_env();
-        let standard = crate::token::resolve_token_path(&env).unwrap();
+        let standard = crate::token::resolve_token_path(&env, Environment::Production).unwrap();
         let uat = standard.with_file_name("uat-token.json");
         let missing = standard.with_file_name("none-token.json");
         save(&env, &standard, "production-token");
@@ -564,7 +575,7 @@ mod tests {
     #[test]
     fn a_loaded_login_is_compared_with_the_saved_production_token() {
         let env = test_env();
-        let standard = crate::token::resolve_token_path(&env).unwrap();
+        let standard = crate::token::resolve_token_path(&env, Environment::Production).unwrap();
         save(&env, &standard, "production-token");
         let production = Secret::new("production-token");
         assert!(is_saved_token_in(&env, &production, &standard).unwrap());

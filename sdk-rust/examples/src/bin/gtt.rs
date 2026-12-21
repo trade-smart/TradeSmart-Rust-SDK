@@ -3,6 +3,10 @@
 //! TEST ACCOUNT ONLY. This program changes state. It is a dry run unless you pass `--place`. The trigger is far from
 //! the market, so the alert should never fire.
 //!
+//! Try it in the sandbox first (TradeSmart's test environment, not your live account): run
+//! `tradesmart login --sandbox` once, then run this with `TRADESMART_ENVIRONMENT=sandbox` set in the same shell (see
+//! docs/guide/sandbox.md). The first line it prints names the environment.
+//!
 //! ```text
 //! cargo run -p examples --bin gtt            # prints the request, sends nothing
 //! cargo run -p examples --bin gtt -- --place # places the alert, lists it, cancels it
@@ -17,6 +21,12 @@ use tradesmart::{
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let place = std::env::args().any(|a| a == "--place");
     let client = AsyncTradeSmart::from_env(ClientConfig::default())?;
+    // Before anything is sent: which account the orders go to.
+    println!(
+        "environment: {} (REST {})",
+        client.environment(),
+        client.config().base_url
+    );
 
     // Buy 1 SBIN at 100.05 if the last price falls below 100.05: far below the market, a test account only.
     let params = PlaceGttParams::new(

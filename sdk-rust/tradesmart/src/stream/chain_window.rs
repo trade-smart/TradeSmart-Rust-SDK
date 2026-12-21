@@ -2,9 +2,10 @@
 //! and the expiry instant of contract §10.2 (vectors `expiry_instants.json`): the series from the script master, the
 //! listed strikes, the window around a pivot and the automatic-recentre target. No I/O and no state.
 
+use std::cmp::Reverse;
 use std::str::FromStr;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveTime, TimeZone, Utc};
 use rust_decimal::Decimal;
 
 use super::scrip_key::{ScripKey, wire_key};
@@ -211,11 +212,147 @@ fn contract_of(exchange: &str, row: &InstrumentRow) -> Option<(NaiveDate, ChainC
     ))
 }
 
+/// The month character of a weekly contract's trading symbol: `1` to `9`, then `O`, `N`, `D`.
+fn weekly_month(month: u32) -> String {
+    match month {
+        10 => "O".to_owned(),
+        11 => "N".to_owned(),
+        12 => "D".to_owned(),
+        _ => month.to_string(),
+    }
+}
+
+/// The underlying's common name in a BFO option row's `TradingSymbol` (`SENSEX` in `SENSEX26DEC84000CE`), or `None`:
+/// the text before the row's own two-digit year, month (`DEC`, or a weekly contract's month character and two-digit
+/// day, `D24`), strike (as filed, or without its trailing decimal zeros) and option type.
+pub(crate) fn common_name(row: &InstrumentRow) -> Option<String> {
+    let trading_symbol = normal(row.get("TradingSymbol")?);
+    let option_type = normal(row.get("OptionType")?);
+    let strike = normal(STRIKE_COLUMNS.iter().find_map(|column| row.get(column))?);
+    if option_type.is_empty() || strike.is_empty() {
+        return None;
+    }
+    let expiry = parse_script_expiry(row.get("Expiry")?)?;
+    let mut strikes = vec![strike.as_str()];
+    if strike.contains('.') {
+        strikes.push(strike.trim_end_matches('0').trim_end_matches('.'));
+    }
+    let year = expiry.year() % 100;
+    let monthly = MONTHS.get(usize::try_from(expiry.month0()).ok()?)?;
+    let dates = [
+        format!("{year:02}{monthly}"),
+        format!(
+            "{year:02}{}{:02}",
+            weekly_month(expiry.month()),
+            expiry.day()
+        ),
+    ];
+    dates
+        .iter()
+        .flat_map(|date| strikes.iter().map(move |text| (date, text)))
+        .find_map(|(date, text)| trading_symbol.strip_suffix(&format!("{date}{text}{option_type}")))
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
+/// A BFO option `Symbol` and the common name of its first row that has one.
+struct BfoSymbol {
+    code: String,
+    name: Option<String>,
+}
+
+impl BfoSymbol {
+    /// How a message names it: `SENSEX (BSXOPT)`, or the code alone.
+    fn label(&self) -> String {
+        match &self.name {
+            Some(name) => format!("{name} ({})", self.code),
+            None => self.code.clone(),
+        }
+    }
+
+    /// How many characters `symbol` shares with the beginning of the code or the name, whichever is more.
+    fn shared(&self, symbol: &str) -> usize {
+        let name = self.name.as_deref().unwrap_or("");
+        shared_prefix(symbol, &self.code).max(shared_prefix(symbol, name))
+    }
+}
+
+/// The option `Symbol`s of BFO with their common names, unordered.
+fn bfo_symbols(index: &RowIndex) -> Vec<BfoSymbol> {
+    index
+        .option_symbols("BFO")
+        .into_iter()
+        .map(|code| BfoSymbol {
+            name: index
+                .option_series(&code, "BFO")
+                .into_iter()
+                .find_map(common_name),
+            code,
+        })
+        .collect()
+}
+
+/// How many characters `a` and `b` share at their beginning.
+fn shared_prefix(a: &str, b: &str) -> usize {
+    a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count()
+}
+
+/// The option `Symbol` filed on `exchange` for `symbol` (both trimmed and upper-cased): `symbol` itself when option rows
+/// are filed under it, when `exchange` is not BFO or when nothing matches; on BFO else the one `Symbol` whose common
+/// name it is. A name of several is an error listing them.
+fn resolve_symbol(index: &RowIndex, exchange: &str, symbol: &str) -> Result<String, Error> {
+    if exchange != "BFO" || !index.option_series(symbol, exchange).is_empty() {
+        return Ok(symbol.to_owned());
+    }
+    let mut codes: Vec<String> = bfo_symbols(index)
+        .into_iter()
+        .filter(|s| s.name.as_deref() == Some(symbol))
+        .map(|s| s.code)
+        .collect();
+    codes.sort();
+    if codes.len() > 1 {
+        let message = format!(
+            "symbol {} on {exchange} is the name of more than one underlying: {}; pass one of these instead",
+            json_text(symbol),
+            codes.join(", ")
+        );
+        return Err(Error::validation_at(
+            &message,
+            &["symbol"],
+            "value_error",
+            &message,
+        ));
+    }
+    Ok(codes.pop().unwrap_or_else(|| symbol.to_owned()))
+}
+
+/// The option symbols a no-match message may list: on BFO, as `NAME (CODE)`, those whose name or code shares a
+/// beginning with `symbol`, the longest first, then by text; elsewhere those starting with `first` (its first
+/// character), sorted.
+fn similar_symbols(index: &RowIndex, exchange: &str, symbol: &str, first: &str) -> Vec<String> {
+    if exchange == "BFO" {
+        let mut similar: Vec<(Reverse<usize>, String)> = bfo_symbols(index)
+            .iter()
+            .map(|s| (Reverse(s.shared(symbol)), s.label()))
+            .filter(|(shared, _)| shared.0 > 0)
+            .collect();
+        similar.sort();
+        return similar.into_iter().map(|(_, label)| label).collect();
+    }
+    let mut similar: Vec<String> = index
+        .option_symbols(exchange)
+        .into_iter()
+        .filter(|name| !first.is_empty() && name.starts_with(first))
+        .collect();
+    similar.sort();
+    similar
+}
+
 /// The contracts of one series (contract §9.9): the option rows of `exchange` whose `Symbol` equals `symbol` (trimmed,
-/// any case) and whose `Expiry` is `expiry`; with no expiry, the nearest listed one whose instant (§10.2) is after
-/// `now`. Unusable rows are skipped. No matching contract is an `Error::RequestValidation` naming the symbol, exchange
-/// and expiry and listing up to five option symbols of the exchange that start with the same letter (on BFO, a
-/// pointer to `BSXOPT`).
+/// any case; on BFO else the one `Symbol` whose common name it is, [`resolve_symbol`]) and whose `Expiry` is `expiry`;
+/// with no expiry, the nearest listed one whose instant (§10.2) is after `now`. Unusable rows are skipped. A common name
+/// of several `Symbol`s is an `Error::RequestValidation` listing them; no matching contract is one naming the symbol,
+/// exchange and expiry and listing up to five similar option symbols ([`similar_symbols`]).
 pub(crate) fn series_contracts(
     index: &RowIndex,
     exchange: &str,
@@ -225,8 +362,9 @@ pub(crate) fn series_contracts(
 ) -> Result<ChainSeries, Error> {
     let exchange = normal(exchange);
     let symbol = normal(symbol);
+    let filed = resolve_symbol(index, &exchange, &symbol)?;
     let parsed: Vec<(NaiveDate, ChainContract)> = index
-        .option_series(&symbol, &exchange)
+        .option_series(&filed, &exchange)
         .into_iter()
         .filter_map(|row| contract_of(&exchange, row))
         .collect();
@@ -268,15 +406,10 @@ fn json_text(text: &str) -> String {
 /// The no-match error (the same text as the other SDKs').
 fn no_match(index: &RowIndex, exchange: &str, symbol: &str, expiry: &str) -> Error {
     let first: String = symbol.chars().next().map(String::from).unwrap_or_default();
-    let mut similar: Vec<String> = index
-        .option_symbols(exchange)
-        .into_iter()
-        .filter(|name| !first.is_empty() && name.starts_with(&first))
-        .collect();
-    similar.sort();
+    let mut similar = similar_symbols(index, exchange, symbol, &first);
     similar.truncate(SIMILAR_LIMIT);
     let quoted = json_text(&first);
-    let mut hint = if similar.is_empty() {
+    let hint = if similar.is_empty() {
         format!("; no option symbol of {exchange} starts with {quoted}")
     } else {
         format!(
@@ -284,9 +417,6 @@ fn no_match(index: &RowIndex, exchange: &str, symbol: &str, expiry: &str) -> Err
             similar.join(", ")
         )
     };
-    if exchange == "BFO" && symbol != "BSXOPT" {
-        hint.push_str("; on BFO the SENSEX options are filed under Symbol BSXOPT");
-    }
     let message = format!(
         "no option contracts for symbol {} on {exchange} expiring {expiry}{hint}",
         json_text(symbol)
@@ -389,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn bfo_reads_the_strike_column_and_points_sensex_to_bsxopt() {
+    fn bfo_reads_the_strike_column() {
         let idx = index(
             "Strike",
             &[
@@ -402,24 +532,6 @@ mod tests {
         let series = series_contracts(&idx, "BFO", "BSXOPT", None, now).unwrap();
         assert_eq!(series.contracts.len(), 1);
         assert_eq!(series.contracts[0].strike, Decimal::from(80000));
-
-        let err = series_contracts(&idx, "BFO", "SENSEX", None, now).unwrap_err();
-        assert!(err.is_request_validation(), "{err:?}");
-        assert_eq!(
-            err.to_string(),
-            "no option contracts for symbol \"SENSEX\" on BFO expiring the nearest unexpired expiry; option symbols \
-             of BFO starting with \"S\": SBIN; on BFO the SENSEX options are filed under Symbol BSXOPT"
-        );
-        let err =
-            series_contracts(&idx, "BFO", "BSXOPT", Some(day(2026, 12, 10)), now).unwrap_err();
-        let text = err.to_string();
-        assert!(
-            text.contains(
-                "expiring 2026-12-10; option symbols of BFO starting with \"B\": BANKEX, BSXOPT"
-            ),
-            "{text}"
-        );
-        assert!(!text.contains("SENSEX"), "{text}");
     }
 
     #[test]

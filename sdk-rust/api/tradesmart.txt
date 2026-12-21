@@ -230,6 +230,7 @@ pub fn tradesmart::TradeSmart::access_token(&self) -> core::option::Option<trade
 pub fn tradesmart::TradeSmart::client_id(&self) -> &str
 pub fn tradesmart::TradeSmart::close(&self)
 pub fn tradesmart::TradeSmart::config(&self) -> &tradesmart::ClientConfig
+pub fn tradesmart::TradeSmart::environment(&self) -> tradesmart::Environment
 pub fn tradesmart::TradeSmart::from_env(tradesmart::ClientConfig) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::TradeSmart::from_env_with(tradesmart::FromEnvOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::TradeSmart::login_url(&self) -> core::result::Result<alloc::string::String, tradesmart::Error>
@@ -289,6 +290,7 @@ pub struct tradesmart::blocking::TradeSmartStream
 impl tradesmart::TradeSmartStream
 pub fn tradesmart::TradeSmartStream::client_id(&self) -> &str
 pub fn tradesmart::TradeSmartStream::close(&self)
+pub fn tradesmart::TradeSmartStream::environment(&self) -> tradesmart::Environment
 pub fn tradesmart::TradeSmartStream::from_client(&tradesmart::TradeSmart, tradesmart::blocking::StreamOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::TradeSmartStream::from_env(tradesmart::blocking::StreamOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::TradeSmartStream::heartbeat_acks(&self) -> u64
@@ -740,6 +742,36 @@ impl core::marker::Unpin for tradesmart::ConfigValue
 impl core::marker::UnsafeUnpin for tradesmart::ConfigValue
 impl core::panic::unwind_safe::RefUnwindSafe for tradesmart::ConfigValue
 impl core::panic::unwind_safe::UnwindSafe for tradesmart::ConfigValue
+#[non_exhaustive] pub enum tradesmart::Environment
+pub tradesmart::Environment::Production
+pub tradesmart::Environment::Sandbox
+impl tradesmart::Environment
+pub const fn tradesmart::Environment::as_str(self) -> &'static str
+impl core::clone::Clone for tradesmart::Environment
+pub fn tradesmart::Environment::clone(&self) -> Self
+impl core::cmp::Eq for tradesmart::Environment
+impl core::cmp::PartialEq for tradesmart::Environment
+pub fn tradesmart::Environment::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tradesmart::Environment
+pub fn tradesmart::Environment::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tradesmart::Environment
+pub fn tradesmart::Environment::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tradesmart::Environment
+pub fn tradesmart::Environment::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tradesmart::Environment
+impl core::marker::StructuralPartialEq for tradesmart::Environment
+impl core::str::traits::FromStr for tradesmart::Environment
+pub type tradesmart::Environment::Err = tradesmart::Error
+pub fn tradesmart::Environment::from_str(&str) -> core::result::Result<Self, tradesmart::Error>
+impl core::marker::Forget for tradesmart::Environment
+impl core::marker::Freeze for tradesmart::Environment
+impl core::marker::Move for tradesmart::Environment
+impl core::marker::Send for tradesmart::Environment
+impl core::marker::Sync for tradesmart::Environment
+impl core::marker::Unpin for tradesmart::Environment
+impl core::marker::UnsafeUnpin for tradesmart::Environment
+impl core::panic::unwind_safe::RefUnwindSafe for tradesmart::Environment
+impl core::panic::unwind_safe::UnwindSafe for tradesmart::Environment
 #[non_exhaustive] pub enum tradesmart::Error
 pub tradesmart::Error::Api(alloc::boxed::Box<tradesmart::ApiError>)
 pub tradesmart::Error::Authentication(alloc::boxed::Box<tradesmart::ApiError>)
@@ -1313,6 +1345,7 @@ pub fn tradesmart::AsyncTradeSmart::access_token(&self) -> core::option::Option<
 pub fn tradesmart::AsyncTradeSmart::client_id(&self) -> &str
 pub async fn tradesmart::AsyncTradeSmart::close(&self)
 pub fn tradesmart::AsyncTradeSmart::config(&self) -> &tradesmart::ClientConfig
+pub fn tradesmart::AsyncTradeSmart::environment(&self) -> tradesmart::Environment
 pub fn tradesmart::AsyncTradeSmart::from_env(tradesmart::ClientConfig) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::AsyncTradeSmart::from_env_with(tradesmart::FromEnvOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::AsyncTradeSmart::login_url(&self) -> core::result::Result<alloc::string::String, tradesmart::Error>
@@ -1379,6 +1412,7 @@ pub struct tradesmart::AsyncTradeSmartStream
 impl tradesmart::AsyncTradeSmartStream
 pub fn tradesmart::AsyncTradeSmartStream::client_id(&self) -> &str
 pub async fn tradesmart::AsyncTradeSmartStream::close(&self)
+pub fn tradesmart::AsyncTradeSmartStream::environment(&self) -> tradesmart::Environment
 pub fn tradesmart::AsyncTradeSmartStream::from_client(&tradesmart::AsyncTradeSmart, tradesmart::StreamOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::AsyncTradeSmartStream::from_env(tradesmart::StreamOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::AsyncTradeSmartStream::heartbeat_acks(&self) -> u64
@@ -1481,6 +1515,7 @@ pub tradesmart::ClientConfig::backoff_cap: core::time::Duration
 pub tradesmart::ClientConfig::base_url: alloc::string::String
 pub tradesmart::ClientConfig::check_token_expiry: bool
 pub tradesmart::ClientConfig::connect_timeout: core::time::Duration
+pub tradesmart::ClientConfig::environment: core::option::Option<tradesmart::Environment>
 pub tradesmart::ClientConfig::heartbeat_interval: core::time::Duration
 pub tradesmart::ClientConfig::instruments_dir: core::option::Option<std::path::PathBuf>
 pub tradesmart::ClientConfig::keepalive_expiry: core::time::Duration
@@ -3679,6 +3714,7 @@ pub fn tradesmart::TradeSmart::access_token(&self) -> core::option::Option<trade
 pub fn tradesmart::TradeSmart::client_id(&self) -> &str
 pub fn tradesmart::TradeSmart::close(&self)
 pub fn tradesmart::TradeSmart::config(&self) -> &tradesmart::ClientConfig
+pub fn tradesmart::TradeSmart::environment(&self) -> tradesmart::Environment
 pub fn tradesmart::TradeSmart::from_env(tradesmart::ClientConfig) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::TradeSmart::from_env_with(tradesmart::FromEnvOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::TradeSmart::login_url(&self) -> core::result::Result<alloc::string::String, tradesmart::Error>
@@ -3755,6 +3791,7 @@ pub struct tradesmart::TradeSmartStream
 impl tradesmart::TradeSmartStream
 pub fn tradesmart::TradeSmartStream::client_id(&self) -> &str
 pub fn tradesmart::TradeSmartStream::close(&self)
+pub fn tradesmart::TradeSmartStream::environment(&self) -> tradesmart::Environment
 pub fn tradesmart::TradeSmartStream::from_client(&tradesmart::TradeSmart, tradesmart::blocking::StreamOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::TradeSmartStream::from_env(tradesmart::blocking::StreamOptions) -> core::result::Result<Self, tradesmart::Error>
 pub fn tradesmart::TradeSmartStream::heartbeat_acks(&self) -> u64
@@ -3926,6 +3963,10 @@ impl core::marker::UnsafeUnpin for tradesmart::ValueError
 impl core::panic::unwind_safe::RefUnwindSafe for tradesmart::ValueError
 impl core::panic::unwind_safe::UnwindSafe for tradesmart::ValueError
 pub const tradesmart::IST: chrono::offset::fixed::FixedOffset
+pub const tradesmart::SANDBOX_AUTHORIZE_URL: &str
+pub const tradesmart::SANDBOX_BASE_URL: &str
+pub const tradesmart::SANDBOX_SCRIPT_MASTER_BASE_URL: &str
+pub const tradesmart::SANDBOX_WS_URL: &str
 pub const tradesmart::VERSION: &str
 pub fn tradesmart::build_authorize_url(&tradesmart::ClientConfig, &str) -> core::result::Result<alloc::string::String, tradesmart::Error>
 pub fn tradesmart::compute_checksum(&str, &str, &str) -> core::result::Result<alloc::string::String, tradesmart::Error>

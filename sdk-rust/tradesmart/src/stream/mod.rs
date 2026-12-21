@@ -41,7 +41,11 @@ use tokio::task::JoinHandle;
 use crate::auth::check_token_text;
 use crate::client::{AsyncTradeSmart, CurrentToken, net_connector, read_blocking, utc_now};
 use crate::config::ClientConfig;
-use crate::env::{Environment, LOGIN_HINT, ProcessEnv, ResolveOptions, resolve_credentials_with};
+use crate::env::{ProcessEnv, ProcessEnvironment, ResolveOptions, resolve_credentials_with};
+use crate::environments::{
+    Environment, Source, announce, environment_from_variable, login_hint, resolve_config,
+    resolve_validated,
+};
 use crate::error::Error;
 use crate::log::{SafeText, ts_warn};
 use crate::models::StreamState;
@@ -69,7 +73,7 @@ use proto::CLOSE_TIMEOUT;
 /// ends it, and afterwards every task it started has ended (except a handler that blocks its thread, which is left
 /// running: see [`stop`](Self::stop)). Clones share one stream; dropping the last clone stops it
 /// without waiting, but a handler that holds a clone of its own stream keeps it alive until `stop()` or `close()`.
-/// Every method must run inside a tokio runtime with its time driver enabled. `Debug` shows only the client id and the
+/// Every method must run inside a tokio runtime with its time driver enabled. `Debug` shows only the client id, the environment and the
 /// state, never the token.
 ///
 /// ```no_run
@@ -100,6 +104,8 @@ pub struct AsyncTradeSmartStream {
 /// What every clone shares. Dropping the last clone without `stop()` signals the engine's tasks to stop.
 struct StreamInner {
     client_id: String,
+    /// The environment the stream was built in (contract §6.8).
+    environment: Environment,
     engine: StreamEngine,
     delivery: Arc<Delivery>,
     start_timeout: Duration,
@@ -147,7 +153,7 @@ impl WeakStream {
 /// gates and parsed-row cache), or a client made on first use from the stream's configuration and environment.
 pub(crate) enum ScriptSource {
     Client(AsyncTradeSmart),
-    Build(Box<ClientConfig>, Arc<dyn Environment>),
+    Build(Box<ClientConfig>, Arc<dyn ProcessEnvironment>),
     /// None (streams over an injected dialer; tests set the client).
     #[cfg(test)]
     Unset,
@@ -188,7 +194,11 @@ impl AsyncTradeSmartStream {
             (None, Some(token)) => StreamToken::Access(token.clone()),
             (None, None) => return Err(Error::configuration("No access token for the stream")),
         };
-        let config = options.config.clone().unwrap_or_default();
+        let config = resolve_validated(
+            &options.config.clone().unwrap_or_default(),
+            None,
+            Environment::Production,
+        )?;
         let dial = net_dial(net_connector(&ProcessEnv)?);
         let creds = Credentials {
             client_id: client_id.into(),
@@ -203,6 +213,10 @@ impl AsyncTradeSmartStream {
     /// from `TRADESMART_CLIENT_ID`, else the saved login's; the token from `TRADESMART_ACCESS_TOKEN`, else the saved
     /// login. A stream ignores `TRADESMART_APP_KEY` and `TRADESMART_SECRET_KEY`, and the token setters of `options`.
     ///
+    /// The environment is that of `options.config` when set, else `TRADESMART_ENVIRONMENT`, else production; in the
+    /// sandbox the `TRADESMART_SANDBOX_*` variables and `sandbox-token.json` are read. It never follows a client: for
+    /// a stream in a client's environment use [`from_client`](Self::from_client).
+    ///
     /// # Errors
     ///
     /// Without a usable token: `Error::Authentication` when the saved login has expired, else
@@ -214,10 +228,14 @@ impl AsyncTradeSmartStream {
     /// `from_env` in `env`.
     pub(crate) fn from_env_deps(
         options: StreamOptions,
-        env: Arc<dyn Environment>,
+        env: Arc<dyn ProcessEnvironment>,
     ) -> Result<Self, Error> {
         let config = options.config.clone().unwrap_or_default();
         config.validate()?;
+        let variable = environment_from_variable(env.as_ref())?;
+        let source = Source::of(&config, variable);
+        let config = resolve_config(&config, variable, Environment::Production)?;
+        let environment = config.environment.unwrap_or(Environment::Production);
         let ignore_expiry = !config.check_token_expiry;
         let found = read_blocking(Arc::clone(&env), move |env| {
             resolve_credentials_with(
@@ -225,7 +243,9 @@ impl AsyncTradeSmartStream {
                 utc_now(),
                 ResolveOptions {
                     stream: true,
+                    source,
                     ignore_expiry,
+                    environment,
                 },
             )
         })?;
@@ -234,7 +254,8 @@ impl AsyncTradeSmartStream {
             (None, Some(token)) => StreamToken::Access(token),
             (None, None) => {
                 return Err(Error::configuration(&format!(
-                    "No access token for the stream; {LOGIN_HINT}"
+                    "No access token for the stream; {}",
+                    login_hint(environment)
                 )));
             }
         };
@@ -265,10 +286,24 @@ impl AsyncTradeSmartStream {
             CurrentToken::Access(token) => StreamToken::Access(token),
             CurrentToken::Text(text) => StreamToken::Plain(text),
         };
-        let config = options
-            .config
-            .clone()
-            .unwrap_or_else(|| client.config().clone());
+        // A passed configuration that does not set the environment is resolved in the client's; one that sets the
+        // other environment is refused (a stream never talks to an environment its client does not).
+        let client_environment = client.environment();
+        let config = match &options.config {
+            Some(given) => {
+                if let Some(set) = given.environment {
+                    if set != client_environment {
+                        return Err(Error::configuration(&format!(
+                            "the stream's config environment '{set}' differs from the client's \
+                             '{client_environment}'; leave environment unset in the stream's config (or pass \
+                             no config) and the stream takes the client's"
+                        )));
+                    }
+                }
+                resolve_validated(given, None, client_environment)?
+            }
+            None => client.config().clone(),
+        };
         let connector = match connector {
             Some(connector) => connector,
             None => net_connector(env.as_ref())?,
@@ -295,6 +330,7 @@ impl AsyncTradeSmartStream {
         dial: Arc<dyn Dial>,
         options: StreamOptions,
     ) -> Result<Self, Error> {
+        let config = resolve_validated(&config, None, Environment::Production)?;
         Self::build(creds, &config, dial, options.handlers, ScriptSource::Unset)
     }
 
@@ -311,9 +347,11 @@ impl AsyncTradeSmartStream {
             handlers.has_message_handlers(),
         ));
         let engine = StreamEngine::new(creds, config, dial, delivery.clone())?;
+        announce(config);
         Ok(Self {
             inner: Arc::new(StreamInner {
                 client_id,
+                environment: config.environment.unwrap_or(Environment::Production),
                 engine,
                 delivery,
                 start_timeout: start_timeout(config.ws_auth_timeout),
@@ -329,6 +367,12 @@ impl AsyncTradeSmartStream {
                 after_chain_held: Mutex::new(None),
             }),
         })
+    }
+
+    /// The environment the stream talks to, `production` or `sandbox` (never "not set"), decided when the stream was
+    /// built (contract §6.8); see [`AsyncTradeSmart::environment`].
+    pub fn environment(&self) -> Environment {
+        self.inner.environment
     }
 
     /// The client id.
@@ -629,6 +673,28 @@ impl AsyncTradeSmartStream {
         &self.inner.engine
     }
 
+    /// The stream address and the token text of the connection (tests only).
+    #[cfg(test)]
+    pub(crate) fn address_and_token(&self) -> (String, String) {
+        self.inner.engine.address_and_token()
+    }
+
+    /// The note an authentication reject ends with (tests only).
+    #[cfg(test)]
+    pub(crate) fn auth_note_for_test(&self) -> String {
+        self.inner.engine.auth_note()
+    }
+
+    /// The resolved configuration the stream was built with (tests only).
+    #[cfg(test)]
+    pub(crate) fn resolved_config_for_test(&self) -> ClientConfig {
+        match &self.inner.script_source {
+            ScriptSource::Build(config, _) => (**config).clone(),
+            ScriptSource::Client(client) => client.config().clone(),
+            ScriptSource::Unset => ClientConfig::default(),
+        }
+    }
+
     /// The waiting entries and the merge count of the `messages()` queue.
     #[cfg(test)]
     pub(crate) fn loop_backlog(&self) -> (usize, u64) {
@@ -676,10 +742,11 @@ impl StreamInner {
 }
 
 impl fmt::Debug for AsyncTradeSmartStream {
-    /// The client id and the state only, never the token.
+    /// The client id, the environment and the state only, never the token.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AsyncTradeSmartStream")
             .field("client_id", &self.inner.client_id)
+            .field("environment", &format_args!("{}", self.inner.environment))
             .field("state", &format_args!("{}", self.state().as_str()))
             .finish()
     }

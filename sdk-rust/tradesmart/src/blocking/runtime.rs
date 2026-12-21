@@ -269,7 +269,7 @@ impl Lost {
             )),
             Self::Read(_) => Error::configuration(CLOSED_MESSAGE),
             Self::Write(endpoint) => unknown(endpoint),
-            Self::Session => session_error(unknown(GEN_ACS_TOK)),
+            Self::Session => session_error(unknown(GEN_ACS_TOK), ""),
         }
     }
 }

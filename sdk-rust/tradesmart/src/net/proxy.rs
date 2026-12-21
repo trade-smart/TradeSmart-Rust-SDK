@@ -1,5 +1,5 @@
 //! HTTPS proxies from the environment: `https_proxy` / `HTTPS_PROXY` and `no_proxy` / `NO_PROXY`, read
-//! through [`Environment`] (the lower-case name wins when both are set, as Python's standard library reads them), and
+//! through [`ProcessEnvironment`] (the lower-case name wins when both are set, as Python's standard library reads them), and
 //! an own HTTP/1.1 `CONNECT` tunnel. hyper-util's tunnel lives in its legacy client (feature `client-legacy`) and its
 //! matcher needs crates outside the dependency list, so neither is used.
 //!
@@ -23,7 +23,7 @@ use std::net::IpAddr;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use zeroize::Zeroizing;
 
-use crate::env::Environment;
+use crate::env::ProcessEnvironment;
 use crate::secret::Secret;
 
 /// The error a connect returns (inside an `io::Error`) when the `HTTPS_PROXY` setting cannot be used; the transport
@@ -122,7 +122,7 @@ impl ProxySettings {
 
     /// The settings of `env`: `https_proxy` (else `HTTPS_PROXY`) and `no_proxy` (else `NO_PROXY`); a blank value
     /// counts as unset.
-    pub(crate) fn from_env(env: &dyn Environment) -> Self {
+    pub(crate) fn from_env(env: &dyn ProcessEnvironment) -> Self {
         let var = |lower: &str, upper: &str| {
             env.var(lower)
                 .filter(|v| !v.trim().is_empty())

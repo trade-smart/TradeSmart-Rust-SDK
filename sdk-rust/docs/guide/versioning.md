@@ -3,7 +3,7 @@
 ## Version numbers
 
 The crate follows semantic versioning, and its major and minor numbers track the shared behaviour contract: version
-2.3.0 implements "TradeSmart SDK behaviour 2.0 — full" and matches the Python SDK's 2.3.0. `tradesmart::VERSION` is
+2.4.0 implements "TradeSmart SDK behaviour 2.0 — full" with the sandbox switch (contract §6.8; the Python SDK has it from 2.5.0). `tradesmart::VERSION` is
 the crate version, and the `User-Agent` is `tradesmart-rust/<version>`.
 
 ## Rust versions

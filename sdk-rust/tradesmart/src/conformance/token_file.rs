@@ -11,6 +11,7 @@ use chrono::{DateTime, Utc};
 use crate::auth::next_expiry;
 use crate::core::json::parse_json;
 use crate::env::Platform;
+use crate::environments::Environment;
 use crate::raw::RawValue;
 use crate::secret::Secret;
 use crate::testsupport::{load_vectors, object, string};
@@ -57,7 +58,7 @@ fn every_case() {
                     issued_at: issued,
                     expires_at: next_expiry(&issued).unwrap(),
                 };
-                write_token_file(&path, &login, Platform::host()).unwrap();
+                write_token_file(&path, &login, Platform::host(), Environment::Production).unwrap();
                 let file = parse_json(&std::fs::read(&path).unwrap()).unwrap();
                 let file = object(&file);
                 for key in ["issued_at", "expires_at"] {
@@ -78,7 +79,12 @@ fn every_case() {
                     "expires_at": text("expires_at"),
                 });
                 write_raw(&path, &content.to_string());
-                let got = read_token_file(&path, reader_now(), Platform::host());
+                let got = read_token_file(
+                    &path,
+                    reader_now(),
+                    Platform::host(),
+                    Environment::Production,
+                );
                 if let Some(error) = expected.get("error") {
                     assert!(
                         matches!(error, RawValue::String(s) if s == "invalid"),

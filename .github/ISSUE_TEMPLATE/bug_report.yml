@@ -11,7 +11,7 @@ body:
     attributes:
       label: SDK version (the crate tradesmart, or tradesmart-cli for the login command)
       description: "`cargo tree -i tradesmart` shows the version your project builds with."
-      placeholder: "2.3.0"
+      placeholder: "2.4.0"
     validations:
       required: true
   - type: input

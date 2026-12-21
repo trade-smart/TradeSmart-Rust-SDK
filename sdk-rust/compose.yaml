@@ -21,6 +21,7 @@
 #   docker compose run --rm deps cargo deny check                # advisories, licences, bans, sources (needs network)
 #   docker compose run --rm -e TRADESMART_LIVE_TESTS=1 live      # opt-in read-only live suite
 #   docker compose run --rm --service-ports login --client-id <ID>   # browser login (tradesmart login), saved for every SDK
+#   docker compose run --rm --service-ports login --sandbox --client-id <ID>   # the same for the sandbox
 #   docker compose run --rm dev cargo run -p tradesmart-cli --locked -- token-path   # the login command builds and runs
 #   docker compose run --rm dev sh scripts/livedriver-test.sh    # every gate level: the live-order driver's tap build (lints, lib, driver)
 #   docker compose run --rm dev sh scripts/build-livedriver.sh   # the driver's static binaries, copied to bin/ (git-ignored)
@@ -123,9 +124,10 @@ services:
 
   # The browser login (the tradesmart command) with an automatic redirect, saved in the shared login volume:
   #   docker compose run --rm --service-ports login --client-id <ID>
+  #   docker compose run --rm --service-ports login --sandbox --client-id <ID>   (the sandbox login)
   # The port is published on the host's loopback only (never 0.0.0.0); the redirect URL registered with TradeSmart
   # stays http://127.0.0.1:8080/callback. Remove the login with
-  #   docker compose run --rm --entrypoint cargo login run -p tradesmart-cli --locked -- logout
+  #   docker compose run --rm --entrypoint cargo login run -p tradesmart-cli --locked -- logout   (add --sandbox for the sandbox login, --forget-keys for the keys)
   login:
     <<: *rust
     volumes:
@@ -141,6 +143,13 @@ services:
       - TRADESMART_CLIENT_ID
       - TRADESMART_APP_KEY
       - TRADESMART_SECRET_KEY
+      # The sandbox (`--sandbox`, or TRADESMART_ENVIRONMENT=sandbox on the host). No token-file variable: it would name a
+      # path inside the container; the login goes to the volume.
+      - TRADESMART_ENVIRONMENT
+      - TRADESMART_SANDBOX_CLIENT_ID
+      - TRADESMART_SANDBOX_APP_KEY
+      - TRADESMART_SANDBOX_SECRET_KEY
+      - TRADESMART_SANDBOX_ACCESS_TOKEN
     entrypoint: ["cargo", "run", "-p", "tradesmart-cli", "--locked", "--", "login", "--listen-host", "0.0.0.0"]
 
 volumes:

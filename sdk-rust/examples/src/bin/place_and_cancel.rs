@@ -5,6 +5,10 @@
 //! refuse it by the price band (`Error::PriceBand`), so nothing rests. With a price inside the band but below the
 //! market the order rests without filling, and the program looks it up and cancels it.
 //!
+//! Try it in the sandbox first (TradeSmart's test environment, not your live account): run
+//! `tradesmart login --sandbox` once, then run this with `TRADESMART_ENVIRONMENT=sandbox` set in the same shell (see
+//! docs/guide/sandbox.md). The first line it prints names the environment.
+//!
 //! ```text
 //! cargo run -p examples --bin place_and_cancel            # prints the order, sends nothing
 //! cargo run -p examples --bin place_and_cancel -- --place # sends it, then cancels it
@@ -19,6 +23,12 @@ use tradesmart::{
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let place = std::env::args().any(|a| a == "--place");
     let client = AsyncTradeSmart::from_env(ClientConfig::default())?;
+    // Before anything is sent: which account the orders go to.
+    println!(
+        "environment: {} (REST {})",
+        client.environment(),
+        client.config().base_url
+    );
 
     // One share of SBIN at 250.05, far below the market (expect the price-band refusal): a test account only.
     let params = PlaceOrderParams::new(

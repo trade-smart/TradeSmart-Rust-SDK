@@ -191,7 +191,7 @@ fn the_stream_is_send_sync_clone_and_its_debug_shows_no_token() {
     let shown = format!("{stream:?}");
     assert_eq!(
         shown,
-        r#"TradeSmartStream { client_id: "TEST123", state: DISCONNECTED }"#
+        r#"TradeSmartStream { client_id: "TEST123", environment: production, state: DISCONNECTED }"#
     );
     let options = format!("{:?}", ws.options().on_touchline(|_m: StreamMessage| {}));
     assert!(!options.contains(TOKEN), "{options}");

@@ -14,11 +14,11 @@ use crate::client::{AsyncTradeSmart, ClientOptions};
 use crate::core::fields::py_strip;
 use crate::core::redact::clean_server_text;
 use crate::env::Platform;
+use crate::environments::{Environment, refuse_save, variables_for};
 use crate::secret::Secret;
 use crate::signup::signup_url;
 use crate::time_input::IST;
 use crate::token::StoredLogin;
-use crate::token::TOKEN_FILE_VAR;
 use crate::token::keys::{
     SavedKeys, key_file_path, other_environment_link, read_saved_keys, save_keys,
 };
@@ -28,10 +28,17 @@ use super::args::Args;
 use super::callback::{CALLBACK_PATH, CallbackServer};
 use super::{Cli, EXIT_FAILED, EXIT_OK, Interrupt, PROG, Stop, reason, usage};
 
-/// The variables the login reads.
-const CLIENT_ID_VAR: &str = "TRADESMART_CLIENT_ID";
-const APP_KEY_VAR: &str = "TRADESMART_APP_KEY";
-const SECRET_KEY_VAR: &str = "TRADESMART_SECRET_KEY";
+/// The first line of a sandbox login (contract §6.6, pinned in every SDK).
+const SANDBOX_LOGIN_FIRST_LINE: &str =
+    "SANDBOX: logging in to the TradeSmart sandbox (UAT), not your live account.";
+
+/// The first-login hint of the sandbox, in place of the account-opening line (contract §6.6, pinned in every SDK).
+const SANDBOX_ACCESS_HINT: &str =
+    "No sandbox access yet? Email support@tradesmartonline.in or call 022 6120 8000.";
+
+/// What makes `from_env` use the sandbox login, in the success line of a sandbox login (contract §6.6).
+const SANDBOX_FROM_ENV_WHEN: &str =
+    "when the config sets environment sandbox or TRADESMART_ENVIRONMENT=sandbox";
 
 /// The most characters of a server value (a name, an account id) shown.
 const VALUE_LIMIT: usize = 500;
@@ -45,6 +52,14 @@ enum Source {
     Typed,
     /// The saved-keys file.
     Saved,
+}
+
+/// A value the login asks for.
+#[derive(Debug, Clone, Copy)]
+enum Wanted {
+    ClientId,
+    AppKey,
+    SecretKey,
 }
 
 /// The App Key and Secret key of one login and where each came from. `Debug` (of [`Secret`]) never shows a key.
@@ -122,19 +137,19 @@ pub(super) fn port_is_busy(e: &std::io::Error) -> bool {
 /// (`windows`) an exclusive bind is also refused while closed connections on the port wait out TIME_WAIT (a few
 /// minutes), and error 10013 also means a port in a range Windows reserves (Hyper-V, WSL, Docker): the message names
 /// all three, and how to list the reserved ranges.
-pub(super) fn busy_port_message(host: Ipv4Addr, port: u16, windows: bool) -> String {
+pub(super) fn busy_port_message(host: Ipv4Addr, port: u16, windows: bool, login: &str) -> String {
     if windows {
         format!(
             "Cannot use port {port}: on {host}:{port} it is in use, recently used or reserved by Windows, so the \
              redirect after the login could reach another program. The browser is not opened. Stop the program \
-             using it, or wait a few minutes if it was just closed, and run `{PROG} login` again (`netsh interface \
+             using it, or wait a few minutes if it was just closed, and run `{login}` again (`netsh interface \
              ipv4 show excludedportrange protocol=tcp` lists the ports Windows reserves); or open the URL below, log \
              in and paste the code from the address bar."
         )
     } else {
         format!(
             "Cannot use port {port}: another program is listening on {host}:{port}, so the redirect after the login \
-             would reach it. The browser is not opened. Stop that program and run `{PROG} login` again, or open the \
+             would reach it. The browser is not opened. Stop that program and run `{login}` again, or open the \
              URL below, log in and paste the code from the address bar."
         )
     }
@@ -149,10 +164,22 @@ enum Exchange {
 
 impl Cli<'_, '_> {
     pub(super) fn login(&mut self, args: &Args) -> Result<i32, Stop> {
+        let sandbox = self.environment == Environment::Sandbox;
+        if sandbox {
+            self.say(SANDBOX_LOGIN_FIRST_LINE);
+            if let Some(note) = self.variable_note() {
+                self.say(note);
+            }
+        }
         let path = self.token_file(args.token_file.as_deref())?;
-        let keys_path = key_file_path(&path);
+        // Never replace the other environment's login: checked before any prompt or request.
+        if let Some(why) = refuse_save(&path, self.environment, self.platform(), self.variable_set)
+        {
+            return Err(usage(why));
+        }
+        let keys_path = key_file_path(&path, self.environment);
         // Before any request and before deciding where the keys come from: nothing is read or written through it.
-        if let Some(problem) = other_environment_link(&keys_path) {
+        if let Some(problem) = other_environment_link(&keys_path, self.environment) {
             return Err(usage(format!("Cannot use the saved keys: {problem}")));
         }
         let forget = self.forget_command(&path);
@@ -197,14 +224,15 @@ impl Cli<'_, '_> {
         if let Some(warning) = folder_warning(&path) {
             self.err(&warning);
         }
-        if let Err(e) = write_token_file(&path, &login, self.io.env.platform()) {
+        if let Err(e) = write_token_file(&path, &login, self.io.env.platform(), self.environment) {
             let text = e.to_string();
             let prefix = format!("cannot save the login at {}: ", path.display());
             let why = text.strip_prefix(&prefix).unwrap_or(&text);
             self.err(&format!(
                 "Logged in, but the token could not be saved to {} ({why}). Choose another file with --token-file \
-                 PATH and run `{PROG} login` again (the login code is single-use).",
-                path.display()
+                 PATH and run `{}` again (the login code is single-use).",
+                path.display(),
+                self.login_command()
             ));
             return Ok(EXIT_FAILED);
         }
@@ -217,7 +245,12 @@ impl Cli<'_, '_> {
             first_set(&[token.user_id()]).unwrap_or(&client_id),
             Some(VALUE_LIMIT),
         );
-        self.say(&format!("Logged in as {name} ({account_id})."));
+        let logged = if sandbox {
+            "Logged in to the SANDBOX as"
+        } else {
+            "Logged in as"
+        };
+        self.say(&format!("{logged} {name} ({account_id})."));
         self.say(&format!(
             "The token is valid until {} IST (TradeSmart tokens expire daily at 06:00 IST).",
             token
@@ -225,26 +258,33 @@ impl Cli<'_, '_> {
                 .with_timezone(&IST)
                 .format("%Y-%m-%d %H:%M")
         ));
-        let mut logout = format!("{PROG} logout");
+        let mut logout = format!("{PROG} logout{}", self.sandbox_flag());
+        // In the sandbox, what makes `from_env` use the sandbox login (contract §6.6).
+        let when = if sandbox {
+            format!(" {SANDBOX_FROM_ENV_WHEN}")
+        } else {
+            String::new()
+        };
+        let variable = variables_for(self.environment).token_file;
         let mut note = "";
         let shown = path.display().to_string();
         if self.is_default_token_file(&path) {
             self.say(&format!(
-                "Saved to {shown}; TradeSmart::from_env() uses it."
+                "Saved to {shown}; TradeSmart::from_env() uses it{when}."
             ));
         } else {
             self.say(&format!(
-                "Saved to {shown}. For TradeSmart::from_env() to use this file, set {TOKEN_FILE_VAR} in the \
+                "Saved to {shown}. For TradeSmart::from_env() to use this file{when}, set {variable} in the \
                  environment of your scripts:"
             ));
-            for line in env_hints(&shown, self.platform()) {
+            for line in env_hints(&shown, self.platform(), variable) {
                 self.say(&format!("  {line}"));
             }
             let (arg, powershell_only) = command_arg(&shown, self.platform());
             logout.push_str(" --token-file ");
             logout.push_str(&arg);
             if powershell_only {
-                note = " (PowerShell)";
+                note = crate::shell::POWERSHELL_ONLY;
             }
         }
         self.say(&format!("Remove the saved login with `{logout}`{note}."));
@@ -262,10 +302,14 @@ impl Cli<'_, '_> {
         keys: &LoginKeys,
         args: &Args,
         keys_path: &Path,
-        forget: &str,
+        forget: &Printed,
     ) -> Result<Exchange, Stop> {
+        let mut config = self.io.base_config.clone();
+        if self.environment == Environment::Sandbox {
+            config.environment = Some(Environment::Sandbox);
+        }
         let options = ClientOptions::default()
-            .config(self.io.base_config.clone())
+            .config(config)
             .app_key(keys.app_key.expose())
             .secret_key(keys.secret_key.clone());
         let client = self
@@ -284,13 +328,14 @@ impl Cli<'_, '_> {
         keys: &LoginKeys,
         args: &Args,
         keys_path: &Path,
-        forget: &str,
+        forget: &Printed,
     ) -> Result<Exchange, Stop> {
         // A configuration error: its text never holds a key.
         let url = client.login_url().map_err(|e| usage(e.to_string()))?;
         let Some(code) = self.receive_code(&url, args)? else {
             self.err(&format!(
-                "No authorisation code received; run `{PROG} login` again."
+                "No authorisation code received; run `{}` again.",
+                self.login_command()
             ));
             self.saved_keys_hint(keys, client_id, keys_path, forget);
             return Ok(Exchange::Failed);
@@ -393,7 +438,8 @@ impl Cli<'_, '_> {
                         return Ok(Some(code));
                     }
                     self.err(&format!(
-                        "No redirect received in time. If no browser opened, run `{PROG} login --no-browser`."
+                        "No redirect received in time. If no browser opened, run `{} --no-browser`.",
+                        self.login_command()
                     ));
                 }
             }
@@ -411,7 +457,8 @@ impl Cli<'_, '_> {
         match bound {
             Ok(server) => (Some(server), false),
             Err(e) if port_is_busy(&e) => {
-                self.err(&busy_port_message(host, port, cfg!(windows)));
+                let login = self.login_command();
+                self.err(&busy_port_message(host, port, cfg!(windows), &login));
                 (None, true)
             }
             Err(e) => {
@@ -440,6 +487,43 @@ impl Cli<'_, '_> {
         }
     }
 
+    /// `Client id: `, or `Sandbox client id: ` in the sandbox (contract §6.6).
+    fn prompt_text(&self, label: &str) -> String {
+        if self.environment == Environment::Sandbox {
+            format!("Sandbox {label}: ")
+        } else {
+            let mut chars = label.chars();
+            let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
+            format!("{}{}: ", first.unwrap_or_default(), chars.as_str())
+        }
+    }
+
+    /// In a sandbox login, on stderr, right before the value `wanted` is asked for: its production variable when that
+    /// is set, not blank (contract §6.6). Presence only: the value is never kept or shown.
+    fn name_ignored_production_variable(&mut self, wanted: Wanted) {
+        if self.environment != Environment::Sandbox {
+            return;
+        }
+        let pick = |environment| {
+            let names = variables_for(environment);
+            match wanted {
+                Wanted::ClientId => names.client_id,
+                Wanted::AppKey => names.app_key,
+                Wanted::SecretKey => names.secret_key,
+            }
+        };
+        let ignored = pick(Environment::Production);
+        let set = self
+            .io
+            .env
+            .var_os(ignored)
+            .is_some_and(|value| value.to_str().is_none_or(|text| !py_strip(text).is_empty()));
+        if set {
+            let twin = pick(Environment::Sandbox);
+            self.err(&format!("{ignored} is ignored in the sandbox; set {twin}"));
+        }
+    }
+
     /// `--client-id`, else `TRADESMART_CLIENT_ID`, else a prompt (with the sign-up link on a first login); trimmed
     /// and not empty.
     fn client_id_setting(
@@ -447,22 +531,30 @@ impl Cli<'_, '_> {
         option: Option<&str>,
         first_login: bool,
     ) -> Result<String, Stop> {
+        let names = variables_for(self.environment);
         let value = match option {
             Some(value) => value.to_owned(),
-            None => match self.set_variable(CLIENT_ID_VAR)? {
+            None => match self.set_variable(names.client_id)? {
                 Some(value) => value,
                 None => {
+                    self.name_ignored_production_variable(Wanted::ClientId);
                     if first_login {
-                        self.say(&format!(
-                            "No TradeSmart account yet? Open one at {}",
-                            signup_url("cli")
-                        ));
+                        if self.environment == Environment::Sandbox {
+                            self.say(SANDBOX_ACCESS_HINT);
+                        } else {
+                            self.say(&format!(
+                                "No TradeSmart account yet? Open one at {}",
+                                signup_url("cli")
+                            ));
+                        }
                     }
-                    match self.prompt("Client id: ")? {
+                    let text = self.prompt_text("client id");
+                    match self.prompt(&text)? {
                         Some(answer) => answer.as_str().to_owned(),
                         None => {
                             return Err(usage(format!(
-                                "No client id given: pass --client-id or set {CLIENT_ID_VAR}."
+                                "No client id given: pass --client-id or set {}.",
+                                names.client_id
                             )));
                         }
                     }
@@ -484,22 +576,26 @@ impl Cli<'_, '_> {
         client_id: &str,
         keys_path: &Path,
         app_key_option: Option<&str>,
-        forget: &str,
+        forget: &Printed,
     ) -> Result<LoginKeys, Stop> {
+        let names = variables_for(self.environment);
         let (mut app, mut app_source) = match app_key_option {
             Some(value) => (Some(Zeroizing::new(value.to_owned())), Source::Typed),
             None => (
-                self.set_variable(APP_KEY_VAR)?.map(Zeroizing::new),
+                self.set_variable(names.app_key)?.map(Zeroizing::new),
                 Source::Environment,
             ),
         };
-        let mut secret = self.set_variable(SECRET_KEY_VAR)?.map(Zeroizing::new);
+        let mut secret = self.set_variable(names.secret_key)?.map(Zeroizing::new);
         let mut secret_source = Source::Environment;
         if app.is_none() || secret.is_none() {
             let saved = read_saved_keys(keys_path, client_id, self.io.env.platform()).map_err(|e| {
                 usage(format!(
-                    "Cannot log in with saved keys: {e}. Remove that file with `{forget}` (it removes every saved \
-                     key there and the saved login), or set {APP_KEY_VAR} and {SECRET_KEY_VAR}."
+                    "Cannot log in with saved keys: {e}. Remove that file with {} (it removes every saved key there \
+                     and the saved login), or set {} and {}.",
+                    forget.backticked(None, self.platform()),
+                    names.app_key,
+                    names.secret_key
                 ))
             })?;
             if let Some(saved) = saved {
@@ -521,9 +617,12 @@ impl Cli<'_, '_> {
             Some(app) => app,
             None => {
                 app_source = Source::Typed;
-                self.read_secret("App key: ")?.ok_or_else(|| {
+                self.name_ignored_production_variable(Wanted::AppKey);
+                let text = self.prompt_text("app key");
+                self.read_secret(&text)?.ok_or_else(|| {
                     usage(format!(
-                        "No app key given: pass --app-key or set {APP_KEY_VAR}."
+                        "No app key given: pass --app-key or set {}.",
+                        names.app_key
                     ))
                 })?
             }
@@ -532,8 +631,11 @@ impl Cli<'_, '_> {
             Some(secret) => secret,
             None => {
                 secret_source = Source::Typed;
-                self.read_secret("Secret key: ")?
-                    .ok_or_else(|| usage(format!("No secret key given: set {SECRET_KEY_VAR}.")))?
+                self.name_ignored_production_variable(Wanted::SecretKey);
+                let text = self.prompt_text("secret key");
+                self.read_secret(&text)?.ok_or_else(|| {
+                    usage(format!("No secret key given: set {}.", names.secret_key))
+                })?
             }
         };
         let app = py_strip(&app);
@@ -559,21 +661,27 @@ impl Cli<'_, '_> {
         keys: &LoginKeys,
         client_id: &str,
         keys_path: &Path,
-        forget: &str,
+        forget: &Printed,
     ) {
         if !keys.any_saved() {
             return;
         }
-        let id = quoted_arg(client_id, self.platform());
+        let command = forget.backticked(Some(client_id), self.platform());
         self.err(&format!(
             "The keys saved for {client_id} in {} were used. If they are wrong or were changed on the API Dashboard, \
-             forget them with `{forget} --client-id {id}` and log in again.",
+             forget them with {command} and log in again.",
             keys_path.display()
         ));
     }
 
     /// Saves the typed keys (never ones from the environment) after the token was saved; a failure only warns.
-    fn remember_keys(&mut self, keys: &LoginKeys, client_id: &str, keys_path: &Path, forget: &str) {
+    fn remember_keys(
+        &mut self,
+        keys: &LoginKeys,
+        client_id: &str,
+        keys_path: &Path,
+        forget: &Printed,
+    ) {
         let given = SavedKeys {
             app_key: (keys.app_source == Source::Typed).then(|| keys.app_key.expose().to_owned()),
             secret_key: (keys.secret_source == Source::Typed).then(|| keys.secret_key.clone()),
@@ -594,8 +702,8 @@ impl Cli<'_, '_> {
             "Saved the {what} for {client_id} to {} (readable only by you, not encrypted); the next login uses them.",
             keys_path.display()
         ));
-        let id = quoted_arg(client_id, self.platform());
-        self.say(&format!("Forget them with `{forget} --client-id {id}`."));
+        let command = forget.backticked(Some(client_id), self.platform());
+        self.say(&format!("Forget them with {command}."));
     }
 }
 
@@ -631,77 +739,63 @@ async fn wait_for_code(
 
 // ---- shell texts ----
 
-/// The quote characters PowerShell treats as single quotes (the typographic ones included).
-const PS_SINGLE_QUOTES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'];
+use crate::shell::cmd_safe;
+pub(crate) use crate::shell::{command_arg, posix_quote, powershell_quote};
 
-/// The quote characters PowerShell treats as double quotes.
-const PS_DOUBLE_QUOTES: [char; 4] = ['"', '\u{201C}', '\u{201D}', '\u{201E}'];
-
-/// `text` single-quoted for sh, bash and zsh (nothing expands; `'` becomes `'\''`).
-pub(crate) fn posix_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
-}
-
-/// `text` single-quoted for PowerShell (nothing expands; quotes are doubled).
-pub(crate) fn powershell_quote(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('\'');
-    for c in text.chars() {
-        out.push(c);
-        if PS_SINGLE_QUOTES.contains(&c) {
-            out.push(c);
-        }
-    }
-    out.push('\'');
-    out
-}
-
-/// Whether `text` survives double quotes in cmd.exe (`%` always expands there).
-fn cmd_safe(text: &str) -> bool {
-    !text.contains(['%', '"'])
-}
-
-/// The commands that set `TRADESMART_TOKEN_FILE` to `path` in each shell of `platform`.
-pub(crate) fn env_hints(path: &str, platform: Platform) -> Vec<String> {
+/// The commands that set `variable` (the environment's token file variable) to `path` in each shell of `platform`.
+pub(crate) fn env_hints(path: &str, platform: Platform, variable: &str) -> Vec<String> {
     if !platform.windows_rules() {
-        return vec![format!("export {TOKEN_FILE_VAR}={}", posix_quote(path))];
+        return vec![format!("export {variable}={}", posix_quote(path))];
     }
     let cmd = if cmd_safe(path) {
-        format!("set \"{TOKEN_FILE_VAR}={path}\"")
+        format!("set \"{variable}={path}\"")
     } else {
         "(this path cannot be quoted safely for cmd; use PowerShell)".to_owned()
     };
     vec![
-        format!(
-            "PowerShell: $env:{TOKEN_FILE_VAR} = {}",
-            powershell_quote(path)
-        ),
+        format!("PowerShell: $env:{variable} = {}", powershell_quote(path)),
         format!("cmd:        {cmd}"),
     ]
 }
 
-/// `path` quoted for a command line of `platform`, and whether the quoting works in PowerShell only. On Windows double
-/// quotes work in PowerShell and cmd unless the path holds a character one of them expands (`$`, a backtick, `%`) or
-/// a quote.
-pub(crate) fn command_arg(path: &str, platform: Platform) -> (String, bool) {
-    if !platform.windows_rules() {
-        return (posix_quote(path), false);
-    }
-    if cmd_safe(path) && !path.contains(['$', '`']) && !path.contains(PS_DOUBLE_QUOTES) {
-        return (format!("\"{path}\""), false);
-    }
-    (powershell_quote(path), true)
-}
-
-/// `text` as one command-line argument: as it is when plain, else quoted for `platform`.
-pub(crate) fn quoted_arg(text: &str, platform: Platform) -> String {
+/// `text` as one command-line argument: as it is when plain, else quoted for `platform`; and whether that quoting
+/// works only in PowerShell.
+pub(crate) fn quoted_arg(text: &str, platform: Platform) -> (String, bool) {
     let plain = !text.is_empty()
         && text
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
     if plain {
-        text.to_owned()
+        (text.to_owned(), false)
     } else {
-        command_arg(text, platform).0
+        command_arg(text, platform)
+    }
+}
+
+/// A command the login command prints, and whether an argument in it is quoted for PowerShell only.
+#[derive(Debug, Clone)]
+pub(super) struct Printed {
+    pub(super) text: String,
+    pub(super) powershell_only: bool,
+}
+
+impl Printed {
+    /// `` `command [--client-id ID]` `` and ` (PowerShell)` after it when an argument in it is quoted for PowerShell
+    /// only (contract §6.8).
+    pub(super) fn backticked(&self, client_id: Option<&str>, platform: Platform) -> String {
+        let mut text = self.text.clone();
+        let mut powershell_only = self.powershell_only;
+        if let Some(client_id) = client_id {
+            let (arg, client_only) = quoted_arg(client_id, platform);
+            text.push_str(" --client-id ");
+            text.push_str(&arg);
+            powershell_only |= client_only;
+        }
+        let mark = if powershell_only {
+            crate::shell::POWERSHELL_ONLY
+        } else {
+            ""
+        };
+        format!("`{text}`{mark}")
     }
 }

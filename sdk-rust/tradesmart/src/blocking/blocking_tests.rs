@@ -299,7 +299,10 @@ fn the_client_is_send_sync_clone_and_its_debug_shows_only_the_client_id() {
     assert_send_sync_clone::<TradeSmart>();
     let c = TradeSmart::new(ID, ClientOptions::default().access_token(TOKEN)).unwrap();
     let shown = format!("{c:?}");
-    assert_eq!(shown, r#"TradeSmart { client_id: "SYNTH01" }"#);
+    assert_eq!(
+        shown,
+        r#"TradeSmart { client_id: "SYNTH01", environment: production }"#
+    );
     assert!(!shown.contains(TOKEN));
     assert_eq!(c.client_id(), ID);
     c.close();

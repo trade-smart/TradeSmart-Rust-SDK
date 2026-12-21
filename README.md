@@ -4,7 +4,7 @@ The official Rust SDK for the [TradeSmart API V2](https://apidocs.tradesmartonli
 TradeSmart Fintech Securities Limited. Log in, read your account, find instruments, place and manage
 orders (GTT, OCO and sliced orders included), stream live prices, order updates and live option
 chains, compute option Greeks and analytics, log in with the `tradesmart` command, and test against
-an offline broker, from Rust 1.85 or newer, async on tokio or blocking. Version **2.3.0**.
+an offline broker, from Rust 1.85 or newer, async on tokio or blocking. Version **2.4.0**.
 **TradeSmart SDK behaviour 2.0 — full.**
 
 ## Install
@@ -37,6 +37,9 @@ The crate page has the first program:
   orders, streaming, instruments, option Greeks and analytics, the login command, async and
   blocking use, errors, configuration, logging, latency, testing with the offline broker and the
   reference.
+- **[The sandbox](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/sandbox.md)**:
+  TradeSmart's test environment: one switch (`ClientConfig::environment` or `TRADESMART_ENVIRONMENT=sandbox`), its own
+  login (`tradesmart login --sandbox`), files and variables.
 - **[API reference on docs.rs](https://docs.rs/tradesmart)**.
 - **[Examples](https://github.com/trade-smart/TradeSmart-Rust-SDK/tree/main/sdk-rust/examples)**:
   runnable programs.

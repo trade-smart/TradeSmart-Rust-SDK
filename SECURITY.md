@@ -39,8 +39,8 @@ crates.io serves exactly these bytes. Check a file with the [GitHub CLI](https:/
 `--signer-workflow` makes sure the release workflow itself attested it, not another workflow:
 
 ```sh
-curl -sSfLo tradesmart-2.3.0.crate https://static.crates.io/crates/tradesmart/tradesmart-2.3.0.crate
-gh attestation verify tradesmart-2.3.0.crate --repo trade-smart/TradeSmart-Rust-SDK --signer-workflow trade-smart/TradeSmart-Rust-SDK/.github/workflows/rust-release.yml
+curl -sSfLo tradesmart-2.4.0.crate https://static.crates.io/crates/tradesmart/tradesmart-2.4.0.crate
+gh attestation verify tradesmart-2.4.0.crate --repo trade-smart/TradeSmart-Rust-SDK --signer-workflow trade-smart/TradeSmart-Rust-SDK/.github/workflows/rust-release.yml
 ```
 
 Cargo checks every downloaded crate against the same `cksum`, so a crate your build uses is the

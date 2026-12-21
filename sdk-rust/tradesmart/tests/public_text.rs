@@ -94,6 +94,78 @@ fn no_file_names_another_broker() {
     assert!(bad.is_empty(), "other brokers named: {bad:?}");
 }
 
+/// The three sandbox addresses (the sandbox switch's public constants, owner decision 2026-12-11): the only place
+/// the private test host may appear in a file's text. The pattern is derived from the crate's constants, so no file
+/// writes the host on its own.
+fn sandbox_urls() -> [&'static str; 3] {
+    [
+        tradesmart::SANDBOX_BASE_URL,
+        tradesmart::SANDBOX_WS_URL,
+        tradesmart::SANDBOX_AUTHORIZE_URL,
+    ]
+}
+
+/// Whether `tail`, the text after a sandbox address and its optional slash, is an allowed ending: any run of marks
+/// (`. , ; : ! ) ] '`, a double quote or an escaped one) followed by a stop (the end of the text, ASCII white space,
+/// a backtick, `<` or `>`). The same allow-list as the export's check (`_ends_the_url`).
+fn ends_the_url(tail: &str) -> bool {
+    let mut rest = tail;
+    loop {
+        let mut chars = rest.chars();
+        let Some(c) = chars.next() else {
+            return true;
+        };
+        if ".,;:!)]'\"".contains(c) {
+            rest = chars.as_str();
+        } else if let Some(after) = rest.strip_prefix("\\\"") {
+            rest = after;
+        } else {
+            return matches!(
+                c,
+                ' ' | '\t' | '\r' | '\n' | '\u{b}' | '\u{c}' | '`' | '<' | '>'
+            );
+        }
+    }
+}
+
+/// Whether `text` names the private test host anywhere but inside one of the three sandbox addresses (allowed in the
+/// text of a file when `allow_sandbox_urls`, never in a file name). An address counts only when no letter, digit,
+/// `+`, `.` or `-` comes right before it and an allowed ending follows it (and its optional slash).
+fn names_private_host(text: &str, allow_sandbox_urls: bool) -> bool {
+    let host = ["kambala", "-uat"].concat();
+    let mut lower = text.to_ascii_lowercase();
+    if allow_sandbox_urls {
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        for url in sandbox_urls() {
+            let url = url.trim_end_matches('/').to_ascii_lowercase();
+            for (start, _) in lower.match_indices(&url) {
+                let glued = start > 0
+                    && lower
+                        .as_bytes()
+                        .get(start - 1)
+                        .is_some_and(|b| b.is_ascii_alphanumeric() || b"+.-".contains(b));
+                let mut end = start + url.len();
+                if lower.as_bytes().get(end) == Some(&b'/') {
+                    end += 1;
+                }
+                if !glued && ends_the_url(&lower[end..]) {
+                    spans.push((start, end));
+                }
+            }
+        }
+        spans.sort_unstable();
+        // Blank each allowed address (same length, so the later spans keep their places).
+        let mut bytes = lower.into_bytes();
+        for (start, end) in spans {
+            for b in &mut bytes[start..end] {
+                *b = b' ';
+            }
+        }
+        lower = String::from_utf8(bytes).unwrap();
+    }
+    lower.contains(&host)
+}
+
 #[test]
 fn no_file_names_an_internal_path_or_the_non_production_host() {
     let needles = [
@@ -104,7 +176,6 @@ fn no_file_names_an_internal_path_or_the_non_production_host() {
         [".claude", "/"].concat(),
         ["CLAUDE", ".md"].concat(),
         ["docs/super", "powers"].concat(),
-        ["kambala", "-uat"].concat(),
     ];
     let mut bad = Vec::new();
     for (path, text) in text_files() {
@@ -116,8 +187,113 @@ fn no_file_names_an_internal_path_or_the_non_production_host() {
                 bad.push(format!("{} names {n}", relative(&path)));
             }
         }
+        if names_private_host(&text, true) {
+            bad.push(format!(
+                "{} names the non-production host outside the three sandbox addresses",
+                relative(&path)
+            ));
+        }
+        if names_private_host(&name, false) {
+            bad.push(format!(
+                "{} is named after the non-production host",
+                relative(&path)
+            ));
+        }
     }
     assert!(bad.is_empty(), "private material named: {bad:?}");
+}
+
+fn sandbox_host() -> String {
+    tradesmart::SANDBOX_BASE_URL
+        .split_once("://")
+        .unwrap()
+        .1
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn the_three_sandbox_addresses_are_allowed_only_with_an_ending() {
+    let (base, ws, authorize) = (
+        tradesmart::SANDBOX_BASE_URL,
+        tradesmart::SANDBOX_WS_URL,
+        tradesmart::SANDBOX_AUTHORIZE_URL,
+    );
+    let host = sandbox_host();
+    let allowed = [
+        base.to_owned(),
+        ws.to_owned(),
+        authorize.to_owned(),
+        base.to_ascii_uppercase(),
+        ws.trim_end_matches('/').to_owned(),
+        format!("see {base}."),
+        format!("({base})"),
+        format!("{base},"),
+        format!("'{base}'"),
+        format!("\"{base}\";"),
+        format!("(\"{authorize}\")"),
+        format!("\\\"{ws}\\\","),
+        format!("`{base}`"),
+        format!("<{base}>"),
+        format!("[{base}] {base}"),
+        format!("{base} and {ws}"),
+        format!("x {base}\t"),
+        format!("{base}\r\nnext line"),
+        format!("{base}.\u{c}"),
+        format!("BaseURL = \"{base}\""),
+    ];
+    for line in &allowed {
+        assert!(!names_private_host(line, true), "{line:?} is refused");
+        assert!(
+            names_private_host(line, false),
+            "{line:?} is allowed in a file name"
+        );
+    }
+    let refused = [
+        host.clone(),
+        format!("https://{host}"),
+        format!("https://{host}/"),
+        format!("https://{host}/Other"),
+        format!("{base}Other"),
+        format!("{base}/Orders"),
+        format!("{base}?x=1"),
+        format!("{base};x"),
+        format!("{base}:x"),
+        format!("{base}$x"),
+        format!("{base}(x)"),
+        format!("{base}!x"),
+        format!("{base}..x"),
+        format!("{base}\\x"),
+        format!("{ws}*"),
+        format!("{authorize}'x"),
+        format!("'{base}'x"),
+        format!("\"{base}\".x"),
+        format!("\"{base}\".to_string()"),
+        format!("\"{base}\"/Orders"),
+        format!("\\\"{base}\\\"/Orders"),
+        format!("{base}.\\\"x"),
+        format!("x{base}"),
+        format!("a.{base}"),
+        format!("a-{base}"),
+        format!("+{base}"),
+        format!("http://{host}/NorenWClientAPIV2"),
+        format!("https://{host}:8443/NorenWClientAPIV2"),
+        format!("{base} {host}"),
+        format!("{base} https://{host}/x"),
+        format!("{ws}/"),
+        format!("[{base}]({base})"),
+        // ASCII-only case and white space: U+017F is not "s"; U+00A0, U+3000, U+0085, U+2028 do not end a URL.
+        base.replacen("https", "http\u{17f}", 1),
+        format!("{base}\u{a0}/PlaceOrder"),
+        format!("{base}\u{3000}/PlaceOrder"),
+        format!("{base}\u{85}/PlaceOrder"),
+        format!("{base}\u{2028}/PlaceOrder"),
+    ];
+    for line in &refused {
+        assert!(names_private_host(line, true), "{line:?} is allowed");
+    }
 }
 
 /// Hex that decodes to UTF-8 text (an encoded request body) is test data, not a secret.
@@ -942,6 +1118,35 @@ fn every_example_that_places_an_order_is_marked_for_a_test_account() {
         bad.is_empty(),
         "unmarked order examples (need TEST ACCOUNT ONLY and --place): {bad:?}"
     );
+}
+
+/// Each example that sends orders to TradeSmart says how to run it in the sandbox and prints the environment before
+/// it places anything.
+#[test]
+fn the_order_examples_name_the_sandbox_and_print_the_environment() {
+    let dir = workspace_root().join("examples/src/bin");
+    for (name, place) in [
+        ("place_and_cancel.rs", "client.place_order("),
+        ("gtt.rs", "client.place_gtt("),
+        ("oco.rs", "client.place_oco("),
+        ("sliced_order.rs", "client.place_sliced_order("),
+    ] {
+        let text = fs::read_to_string(dir.join(name)).unwrap();
+        assert!(
+            text.contains("TRADESMART_ENVIRONMENT=sandbox"),
+            "{name}: no word on the sandbox"
+        );
+        assert!(
+            text.contains("docs/guide/sandbox.md"),
+            "{name}: does not link the sandbox guide"
+        );
+        let shown = text.find("\"environment: {} (REST {})\"");
+        let placed = text.find(place).unwrap();
+        assert!(
+            shown.is_some_and(|at| at < placed),
+            "{name}: does not print the environment before placing"
+        );
+    }
 }
 
 #[test]

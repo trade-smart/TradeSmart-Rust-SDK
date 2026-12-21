@@ -280,7 +280,11 @@ impl AsyncTradeSmart {
                     log_response(&spec.endpoint, &response, send_started);
                     match finish(spec, &response) {
                         Ok(value) => return Ok(value),
-                        Err(error) => {
+                        Err(mut error) => {
+                            // A refusal the server sent names the client's environment and host (contract §4.2).
+                            if let Error::Authentication(api) = &mut error {
+                                api.message.push_str(&inner.auth_note);
+                            }
                             let retry_after = match &error {
                                 Error::RateLimit(e) => e.retry_after,
                                 _ => None,

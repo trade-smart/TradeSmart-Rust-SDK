@@ -301,13 +301,13 @@ async fn read(t: &dyn Transport, url: &str) -> Sent {
 #[test]
 fn the_user_agent_is_the_sdk_token_with_a_configured_value_in_front() {
     let token = format!("tradesmart-rust/{}", crate::VERSION);
-    assert_eq!(token, "tradesmart-rust/2.3.0");
+    assert_eq!(token, "tradesmart-rust/2.4.0");
     for (configured, sent) in [
-        ("tradesmart-rust/2.3.0", "tradesmart-rust/2.3.0".to_owned()),
+        ("tradesmart-rust/2.4.0", "tradesmart-rust/2.4.0".to_owned()),
         ("my-app/1.0", format!("my-app/1.0 {token}")),
         (
-            "my-app/1.0 tradesmart-rust/2.3.0",
-            "my-app/1.0 tradesmart-rust/2.3.0".to_owned(),
+            "my-app/1.0 tradesmart-rust/2.4.0",
+            "my-app/1.0 tradesmart-rust/2.4.0".to_owned(),
         ),
         ("", token.clone()),
         ("   ", token.clone()),
@@ -325,8 +325,8 @@ fn the_user_agent_is_the_sdk_token_with_a_configured_value_in_front() {
 async fn every_request_carries_the_user_agent_and_no_compression_header() {
     let srv = TestServer::start(|_| ok()).await;
     for (configured, expected) in [
-        (None, "tradesmart-rust/2.3.0"),
-        (Some("my-app/1.0"), "my-app/1.0 tradesmart-rust/2.3.0"),
+        (None, "tradesmart-rust/2.4.0"),
+        (Some("my-app/1.0"), "my-app/1.0 tradesmart-rust/2.4.0"),
     ] {
         let mut cfg = config();
         if let Some(c) = configured {
@@ -1218,7 +1218,7 @@ async fn a_download_is_one_get_on_a_fresh_connection_with_the_user_agent() {
         "{head}"
     );
     assert!(
-        head.contains("\r\nuser-agent: tradesmart-rust/2.3.0\r\n"),
+        head.contains("\r\nuser-agent: tradesmart-rust/2.4.0\r\n"),
         "{head}"
     );
     srv.stop().await;

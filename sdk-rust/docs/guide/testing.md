@@ -6,7 +6,7 @@ for your tests only:
 
 ```toml
 [dev-dependencies]
-tradesmart = { version = "2.3", features = ["testing"] }
+tradesmart = { version = "2.4", features = ["testing"] }
 ```
 
 ## A first test
@@ -268,6 +268,9 @@ cannot know what one looks like (`trigger_gtt` on an OCO is an error). The strea
 without `tick`, and a position changes only on a fill. The shapes of the 429 and the JSON 5xx bodies, the empty GTT lists
 ("no data") and the whole-order effect of an exit are assumed, not observed.
 
+**One stream per login is not enforced.** The broker keeps every stream open, where TradeSmart closes
+the older stream of a login ([Streaming](streaming.md)). Use one stream in your code, even if two work in a test.
+
 ## Put the SDK behind your own trait
 
 Strategy logic need not hold a client at all. Define the few calls your strategy makes and implement them once over the
@@ -311,6 +314,15 @@ fn main() -> Result<(), tradesmart::Error> {
     Ok(())
 }
 ```
+
+## The sandbox
+
+The offline broker needs no account and answers on cue; TradeSmart's own sandbox answers like the real systems and needs
+sandbox access, keys and a network. Use the sandbox for a final end-to-end run of a program that already passes its
+offline tests: build the client with `ClientConfig::environment` set to `Some(Environment::Sandbox)`, or run with
+`TRADESMART_ENVIRONMENT=sandbox`; in a test, set the `TRADESMART_SANDBOX_*` variables and point
+`TRADESMART_SANDBOX_TOKEN_FILE` at a file in a temporary folder so a real sandbox login is never read. See
+[The sandbox](sandbox.md).
 
 ## The SDK's own tests
 

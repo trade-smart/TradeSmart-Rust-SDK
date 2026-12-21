@@ -120,14 +120,18 @@ impl AsyncTradeSmart {
         })
         .state_changing(true)
         .unauthenticated();
-        let token = self.call(spec).await.map_err(session_error)?;
+        let token = self
+            .call(spec)
+            .await
+            .map_err(|err| session_error(err, &self.inner.auth_note))?;
         self.set_token(token.clone());
         Ok(token)
     }
 }
 
-/// The error of a failed `generate_session` (contract §6.3).
-pub(crate) fn session_error(err: Error) -> Error {
+/// The error of a failed `generate_session` (contract §6.3): any API error is `GenAcsTok failed: <emsg>` followed by
+/// `note`, the client's environment note (contract §4.2); an unknown outcome or an unreadable answer gets no note.
+pub(crate) fn session_error(err: Error, note: &str) -> Error {
     let single_use = |message: &str, http_status: Option<u16>| {
         Error::authentication(ApiError::new(
             message,
@@ -142,7 +146,7 @@ pub(crate) fn session_error(err: Error) -> Error {
         let message = match api.emsg.as_deref().map(py_strip) {
             Some(emsg) if !emsg.is_empty() => format!("{GEN_ACS_TOK} failed: {emsg}"),
             _ => format!("{GEN_ACS_TOK} failed (no error message from the server)"),
-        };
+        } + note;
         return Error::authentication(ApiError::new(
             &message,
             &api.endpoint,

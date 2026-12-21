@@ -74,7 +74,8 @@ const HOLD_LIMIT: Duration = Duration::from_secs(120);
 /// What it does not model: no market (it never fills, prices or rejects by itself), no margin, RMS or funds checks,
 /// and none of the SDK's client-side validation is repeated. `PlaceMultiOrder`, `GetOrderMargin`, the iceberg orders
 /// and every other endpoint without a route answer `Not_Ok` "... does not model `<endpoint>`; set a reply ..." until
-/// [`set_reply`](Self::set_reply) gives one. OCO alerts are never triggered.
+/// [`set_reply`](Self::set_reply) gives one. OCO alerts are never triggered. Every stream stays open,
+/// where TradeSmart closes the older stream of a login.
 pub struct OfflineBroker {
     pub(super) state: Arc<State>,
     address: SocketAddr,

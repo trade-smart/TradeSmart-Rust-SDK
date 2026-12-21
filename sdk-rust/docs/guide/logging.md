@@ -11,7 +11,7 @@ If you use the `log` crate, enable `tracing`'s own `log` feature in your program
 
 | Target | What it logs |
 | --- | --- |
-| `tradesmart` | Reply fields that could not be read, and unknown timestamp formats (WARN); a GTT or OCO acknowledgement whose alert id differs from the one sent (DEBUG); an internal error in a blocking call (ERROR) |
+| `tradesmart` | Reply fields that could not be read, and unknown timestamp formats (WARN); a GTT or OCO acknowledgement whose alert id differs from the one sent (DEBUG); an internal error in a blocking call (ERROR); one INFO event when a sandbox client or stream is built, `sandbox environment: REST host <host>` (nothing in production); one WARN event per address when a production client or stream has an address on the sandbox host, `environment 'production' uses the sandbox host in base_url; ...` (see [The sandbox](sandbox.md)) |
 | `tradesmart.transport` | Each reply by endpoint name, HTTP status, the reply's `stat` word and time; read retries; rate-limit waits; pooled connections opened and discarded, with the reason (all DEBUG); the request payloads when `log_payloads` is on (DEBUG); a plain `http://` setting to a host that is not loopback (WARN) |
 | `tradesmart.orders` | One outcome line for every order call, and the unknown-outcome WARNING |
 | `tradesmart.stream` | Connect, authentication, heartbeats, reconnects, backlog merging, handler panics, a handler that does not yield at close, a plain `ws://` setting, the WebSocket library's TRACE frame logging (WARN, below) |
@@ -48,7 +48,10 @@ fn main() {
 
 With `tracing-subscriber`'s `env-filter` feature the same filter is an environment variable:
 `RUST_LOG=tradesmart.orders=info,tradesmart.stream=warn`. Install a subscriber once, in your `main`, as you would for any
-library.
+library. The example above does not show the sandbox event, whose target is `tradesmart`: add
+`.with_target("tradesmart", LevelFilter::INFO)` (or `tradesmart=info` in `RUST_LOG`) to see it. A target matches
+itself and the targets that start with it, and the longest match wins, so this also takes the other `tradesmart*`
+targets at INFO except the ones listed with their own level.
 
 ## What is never logged
 

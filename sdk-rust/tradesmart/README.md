@@ -7,13 +7,14 @@ newer, built on tokio (tested on Linux; Windows is cross-compiled, and native Wi
 public repository's CI). Log in once a day, read your account, find instruments, place and manage orders, and stream
 live prices and order updates, from an async program or from a plain blocking one.
 
-> **Version 2.3.0. TradeSmart SDK behaviour 2.0 — full.** Everything the shared behaviour contract
+> **Version 2.4.0. TradeSmart SDK behaviour 2.0 — full.** Everything the shared behaviour contract
 > defines is implemented and passes the shared conformance vectors: REST calls, orders with GTT and OCO, sliced
 > orders, the script master, the live stream and live option chains, option Greeks, option-chain analytics, an offline
 > broker for tests (feature `testing`) and the `tradesmart` login command (`cargo install tradesmart-cli`). Trading
 > involves real money: read the
 > [Orders guide](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/orders.md) before
-> sending anything that changes state.
+> sending anything that changes state, and try your program in the
+> [sandbox](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/sandbox.md) first.
 
 ## What you get
 
@@ -38,6 +39,9 @@ live prices and order updates, from an async program or from a plain blocking on
   (orders, fills, GTT and OCO, market data, ticks, failure and stream drills), talked to by the SDK's real clients and
   streams.
 - **Several accounts in one process:** each client keeps its own token, rate limits, connections and log fields.
+- **The sandbox:** one switch (`config.environment = Some(Environment::Sandbox)` or `TRADESMART_ENVIRONMENT=sandbox`) runs
+  the same program against TradeSmart's test environment, with its own login (`tradesmart login --sandbox`), files and
+  variables ([The sandbox](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/sandbox.md)).
 - **No hidden global state:** the SDK never installs a `tracing` subscriber, a rustls provider, a panic hook or a signal
   handler, and its logging costs a cached check when nobody listens.
 
@@ -220,7 +224,7 @@ fn main() -> Result<(), tradesmart::Error> {
 ```
 
 Test your own code with no account, with the offline broker (feature `testing`,
-`tradesmart = { version = "2.3", features = ["testing"] }` under `[dev-dependencies]`): a local server the real client
+`tradesmart = { version = "2.4", features = ["testing"] }` under `[dev-dependencies]`): a local server the real client
 talks to, which your test drives (the [Testing page](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/testing.md)
 has the full, compiled example):
 
@@ -295,6 +299,7 @@ part of the wait; the network and the server's own limits remain.
 | [Async, blocking and cancellation](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/async-blocking-and-cancellation.md) | Dropping a future, timeouts around orders, the blocking client, shutdown |
 | [Latency](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/latency.md) | Warm connections, rate-limit mode, runtimes, measured numbers and their limits |
 | [Testing your code](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/testing.md) | How to test code that uses the SDK |
+| [The sandbox](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/sandbox.md) | TradeSmart's test environment: get access, log in with `--sandbox`, switch your code, go live |
 | [Reference](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/reference.md) | Every method, type and error in one page |
 | [Versioning and support](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/versioning.md) | Version numbers, the Rust floor, the compatibility promise |
 | [Deviations](https://github.com/trade-smart/TradeSmart-Rust-SDK/blob/main/sdk-rust/docs/guide/deviations.md) | Where the Rust SDK differs from the Python reference, and why |

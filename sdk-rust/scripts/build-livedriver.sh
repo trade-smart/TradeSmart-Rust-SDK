@@ -2,10 +2,10 @@
 # Builds the live-order driver for the shared live-order harness: static binaries (x86_64-unknown-linux-musl, so the
 # live-testing image needs no Rust toolchain) with the response tap (`--cfg tradesmart_livedriver`, set here through
 # RUSTFLAGS: never a Cargo feature, never in a user's build), copied out of the build volume to
-#   bin/livedriver           the driver the harness starts
+#   bin/livedriver           the driver (the harness starts a stored copy of it)
 #   bin/livedriver-offline   TEST ONLY: the same protocol loop on an offline broker (the harness's offline checks)
-# Run it in the `dev` service after every change to a `*.rs` file, a `Cargo.toml` or `Cargo.lock` (the harness refuses
-# a stale binary and names this command):
+# The harness never runs bin/ itself: its own build steps call this script and store the result under a fingerprint of
+# this source (its driver store). By hand, in the `dev` service:
 #   docker compose run --rm dev sh scripts/build-livedriver.sh
 # The two binaries are built one at a time, so the driver never links the offline broker (its `offline` feature).
 set -eu

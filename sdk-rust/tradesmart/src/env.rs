@@ -1,7 +1,7 @@
-//! The process environment as the SDK sees it ([`Environment`]: variables, the home folder, the platform and the
+//! The process environment as the SDK sees it ([`ProcessEnvironment`]: variables, the home folder, the platform and the
 //! current folder) and the credential resolution of `from_env` (contract §6.4).
 //!
-//! Every lookup goes through an [`Environment`], so the tests inject their own (an empty temporary folder) and
+//! Every lookup goes through a [`ProcessEnvironment`], so the tests inject their own (an empty temporary folder) and
 //! never read or write the machine's saved login.
 
 use std::ffi::OsString;
@@ -11,10 +11,13 @@ use chrono::{DateTime, Utc};
 
 use crate::auth::AccessToken;
 use crate::core::fields::py_strip;
+use crate::environments::{
+    ENVIRONMENT_VAR, Environment, Source, VARIABLE_NOTE, login_hint, variables_for,
+};
 use crate::error::{ApiError, Error};
 use crate::secret::Secret;
-use crate::token::store::{read_token_file, token_time_text};
-use crate::token::{TOKEN_FILE_VAR, resolve_token_path};
+use crate::token::store::{read_login, token_time_text};
+use crate::token::{default_token_path, resolve_token_path};
 
 /// The operating-system family whose file rules apply (contract §6.5). It is injected wherever a location is
 /// computed or a permission is checked, so the Windows rules are tested on any host.
@@ -47,7 +50,7 @@ impl Platform {
 }
 
 /// The process environment as the SDK sees it. The real one is [`ProcessEnv`]; the tests inject their own.
-pub(crate) trait Environment: Send + Sync {
+pub(crate) trait ProcessEnvironment: Send + Sync {
     /// The variable as set (not trimmed); `None` when unset.
     fn var_os(&self, name: &str) -> Option<OsString>;
     /// The variable as set (not trimmed); `None` when unset or not valid Unicode.
@@ -66,7 +69,7 @@ pub(crate) trait Environment: Send + Sync {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ProcessEnv;
 
-impl Environment for ProcessEnv {
+impl ProcessEnvironment for ProcessEnv {
     /// The process's variable (on Windows the name is matched ignoring letter case).
     fn var_os(&self, name: &str) -> Option<OsString> {
         std::env::var_os(name)
@@ -91,20 +94,23 @@ impl Environment for ProcessEnv {
 
 /// The variable `name` stripped of surrounding whitespace; a value that is then empty counts as unset (contract
 /// §6.4).
-pub(crate) fn env_value(env: &dyn Environment, name: &str) -> Option<String> {
+pub(crate) fn env_value(env: &dyn ProcessEnvironment, name: &str) -> Option<String> {
     let raw = env.var(name)?;
     let value = py_strip(&raw);
     (!value.is_empty()).then(|| value.to_owned())
 }
 
 /// The stripped variable as a [`Secret`]; `None` when unset or blank.
-fn optional_secret(env: &dyn Environment, name: &str) -> Result<Option<Secret>, Error> {
+fn optional_secret(env: &dyn ProcessEnvironment, name: &str) -> Result<Option<Secret>, Error> {
     Ok(tradesmart_value(env, name)?.map(Secret::new))
 }
 
 /// A `TRADESMART_*` variable as [`env_value`] reads it, except that one set to text that is not valid Unicode is an
 /// `Error::Configuration` naming the variable (never its value), not "unset".
-pub(crate) fn tradesmart_value(env: &dyn Environment, name: &str) -> Result<Option<String>, Error> {
+pub(crate) fn tradesmart_value(
+    env: &dyn ProcessEnvironment,
+    name: &str,
+) -> Result<Option<String>, Error> {
     let Some(raw) = env.var_os(name) else {
         return Ok(None);
     };
@@ -124,6 +130,26 @@ pub(crate) const LOGIN_HINT: &str = "log in: `cargo install tradesmart-cli`, the
      `python -m tradesmart login`, the JavaScript SDK's `npx tradesmart login` or the Java SDK's \
      `java -jar tradesmart-<version>.jar login`";
 
+/// Why a `from_env` client has no usable token (never secret), in three parts so the error of its first call keeps
+/// the rules of contract §6.8: `problem`; `tail`, `"; <login hint>"` or empty when the problem already names the login
+/// command; `note`, the variable note or the sandbox-login pointer (with its leading space) or empty, always last.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MissingToken {
+    pub(crate) problem: String,
+    pub(crate) tail: String,
+    pub(crate) note: String,
+}
+
+impl MissingToken {
+    /// The error text of the first call of a client built without a token.
+    pub(crate) fn message(&self) -> String {
+        format!(
+            "No access token set: {}{}, or call generate_session(){}",
+            self.problem, self.tail, self.note
+        )
+    }
+}
+
 /// The credentials `from_env` found (contract §6.4). `Debug` never shows a token or key.
 #[derive(Debug, Clone)]
 pub(crate) struct ResolvedCredentials {
@@ -142,7 +168,7 @@ pub(crate) struct ResolvedCredentials {
     pub(crate) token_file: Option<PathBuf>,
     /// Why there is no token (the client is built with an app key and the first authenticated call reports it);
     /// `None` when there is a token.
-    pub(crate) missing_token_reason: Option<String>,
+    pub(crate) missing_token_reason: Option<MissingToken>,
 }
 
 impl ResolvedCredentials {
@@ -154,21 +180,58 @@ impl ResolvedCredentials {
 }
 
 /// Whose rules [`resolve_credentials_with`] applies. The default is a client's, with the token expiry checked.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct ResolveOptions {
     /// A stream: the app and secret keys are ignored (a stream logs in with the token only).
     pub(crate) stream: bool,
     /// `check_token_expiry` is off, so an expired saved login is used.
     pub(crate) ignore_expiry: bool,
+    /// The environment whose variables, saved login and login commands apply.
+    pub(crate) environment: Environment,
+    /// What decided the environment: the errors' notes depend on it (contract §6.8).
+    pub(crate) source: Source,
+}
+
+impl Default for ResolveOptions {
+    fn default() -> Self {
+        Self {
+            stream: false,
+            ignore_expiry: false,
+            environment: Environment::Production,
+            source: Source::Default,
+        }
+    }
 }
 
 /// A client's credentials from `env` at `now`, with the token expiry checked.
 #[cfg(test)]
 pub(crate) fn resolve_credentials(
-    env: &dyn Environment,
+    env: &dyn ProcessEnvironment,
     now: DateTime<Utc>,
 ) -> Result<ResolvedCredentials, Error> {
     resolve_credentials_with(env, now, ResolveOptions::default())
+}
+
+/// For a production `from_env` that found no saved login: a pointer to the per-user default sandbox login when that
+/// file exists (existence only, never read; never a path a `TRADESMART_SANDBOX_*` variable names, which production
+/// does not read), else empty. `in_config`: the configuration itself set production, where the variable would
+/// conflict, so the pointer names only the configuration.
+fn sandbox_login_note(env: &dyn ProcessEnvironment, in_config: bool) -> String {
+    let Ok(path) = default_token_path(env, Environment::Sandbox) else {
+        return String::new();
+    };
+    if !path.exists() {
+        return String::new();
+    }
+    let how = if in_config {
+        "in the config".to_owned()
+    } else {
+        format!("or {ENVIRONMENT_VAR}=sandbox")
+    };
+    format!(
+        " (a sandbox login exists at {}; for the sandbox set environment sandbox {how})",
+        path.display()
+    )
 }
 
 /// The credentials of contract §6.4. Every `TRADESMART_*` value is stripped and a blank one counts as unset.
@@ -177,30 +240,44 @@ pub(crate) fn resolve_credentials(
 /// case and it has not expired. Without a token and without an app key: `Error::Configuration` naming the login
 /// commands, or `Error::Authentication` when the saved login has expired; with an app key the reason is kept in
 /// `missing_token_reason`. An unreadable or unsafe token file is reported as the reason, never with its contents.
+///
+/// The notes of contract §6.8 end every such error (and the kept reason): the variable note when
+/// `TRADESMART_ENVIRONMENT` chose the sandbox; in production, when the token file does not exist and the default
+/// sandbox token file does, a pointer to it. A token file holding the other environment's login already names the
+/// login command, so no second login hint follows it.
 pub(crate) fn resolve_credentials_with(
-    env: &dyn Environment,
+    env: &dyn ProcessEnvironment,
     now: DateTime<Utc>,
     opts: ResolveOptions,
 ) -> Result<ResolvedCredentials, Error> {
-    let client_id = tradesmart_value(env, "TRADESMART_CLIENT_ID")?;
-    let env_token = optional_secret(env, "TRADESMART_ACCESS_TOKEN")?;
+    let names = variables_for(opts.environment);
+    let hint = login_hint(opts.environment);
+    let mut note = if opts.source == Source::Variable && opts.environment == Environment::Sandbox {
+        format!(" {VARIABLE_NOTE}")
+    } else {
+        String::new()
+    };
+    let client_id = tradesmart_value(env, names.client_id)?;
+    let env_token = optional_secret(env, names.access_token)?;
     let (app_key, secret_key) = if opts.stream {
         (None, None)
     } else {
         (
-            optional_secret(env, "TRADESMART_APP_KEY")?,
-            optional_secret(env, "TRADESMART_SECRET_KEY")?,
+            optional_secret(env, names.app_key)?,
+            optional_secret(env, names.secret_key)?,
         )
     };
     // Read here even when the token comes from the environment (the file's location is then only informative), so
     // that a variable that is not Unicode is reported, never taken as unset.
-    tradesmart_value(env, TOKEN_FILE_VAR)?;
+    tradesmart_value(env, names.token_file)?;
     if let Some(env_token) = env_token {
         let Some(client_id) = client_id else {
             // Never pair a token from the environment with the saved login's client id.
             return Err(Error::configuration(&format!(
-                "TRADESMART_ACCESS_TOKEN is set but TRADESMART_CLIENT_ID is not; set both, or unset \
-                 TRADESMART_ACCESS_TOKEN and {LOGIN_HINT} to use the saved login"
+                "{access} is set but {client} is not; set both, or unset \
+                 {access} and {hint} to use the saved login{note}",
+                access = names.access_token,
+                client = names.client_id,
             )));
         };
         // Everything comes from the environment: the token file is not read, so its location is only informative
@@ -211,26 +288,40 @@ pub(crate) fn resolve_credentials_with(
             saved_token: None,
             app_key,
             secret_key,
-            token_file: resolve_token_path(env).ok(),
+            token_file: resolve_token_path(env, opts.environment).ok(),
             missing_token_reason: None,
         });
     }
 
-    let token_file = resolve_token_path(env)?;
-    let (saved, mut problem) = match read_token_file(&token_file, now, env.platform()) {
-        Ok(saved) => (
-            saved,
-            format!("there is no saved login at {}", token_file.display()),
-        ),
+    let token_file = resolve_token_path(env, opts.environment)?;
+    // "; <hint>", or nothing when the problem already names the login command.
+    let mut tail = format!("; {hint}");
+    let (saved, mut problem) = match read_login(&token_file, now, env.platform(), opts.environment)
+    {
+        Ok(saved) => {
+            if saved.is_none() && opts.environment == Environment::Production {
+                note = sandbox_login_note(env, opts.source == Source::Config);
+            }
+            (
+                saved,
+                format!("there is no saved login at {}", token_file.display()),
+            )
+        }
         // The token file's own message: it names the file and the problem, never the contents.
-        Err(e) => (None, e.to_string()),
+        Err(refusal) => {
+            if refusal.other_environment {
+                tail.clear();
+            }
+            (None, refusal.error.to_string())
+        }
     };
     let client_id = match (client_id, &saved) {
         (Some(id), _) => id,
         (None, Some(saved)) => saved.client_id.clone(),
         (None, None) => {
             return Err(Error::configuration(&format!(
-                "TRADESMART_CLIENT_ID is not set and {problem}; {LOGIN_HINT}"
+                "{} is not set and {problem}{tail}{note}",
+                names.client_id
             )));
         }
     };
@@ -257,16 +348,21 @@ pub(crate) fn resolve_credentials_with(
     }
     if saved_token.is_none() && app_key.is_none() {
         if expired {
-            let message = format!("No usable access token: {problem}; {LOGIN_HINT}");
+            let message = format!("No usable access token: {problem}{tail}{note}");
             return Err(Error::authentication(ApiError::new(
                 &message, "", None, None, None, None,
             )));
         }
         return Err(Error::configuration(&format!(
-            "No access token: TRADESMART_ACCESS_TOKEN is not set and {problem}; {LOGIN_HINT}"
+            "No access token: {} is not set and {problem}{tail}{note}",
+            names.access_token
         )));
     }
-    let missing_token_reason = saved_token.is_none().then_some(problem);
+    let missing_token_reason = saved_token.is_none().then_some(MissingToken {
+        problem,
+        tail,
+        note,
+    });
     Ok(ResolvedCredentials {
         client_id,
         env_token: None,
@@ -340,14 +436,14 @@ mod tests {
     }
 
     fn save_login_at(env: &FakeEnv, client_id: &str, issued: DateTime<FixedOffset>) {
-        let path = resolve_token_path(env).unwrap();
+        let path = resolve_token_path(env, Environment::Production).unwrap();
         let login = StoredLogin {
             client_id: client_id.to_owned(),
             access_token: Secret::new(TOKEN),
             issued_at: issued,
             expires_at: next_expiry(&issued).unwrap(),
         };
-        write_token_file(&path, &login, env.platform()).unwrap();
+        write_token_file(&path, &login, env.platform(), Environment::Production).unwrap();
     }
 
     fn resolve(env: &FakeEnv, opts: ResolveOptions) -> ResolvedCredentials {
@@ -514,6 +610,8 @@ mod tests {
         assert!(!got.has_token());
         assert!(
             got.missing_token_reason
+                .as_ref()
+                .map(crate::env::MissingToken::message)
                 .as_deref()
                 .unwrap()
                 .contains("is for a different client id")
@@ -581,6 +679,8 @@ mod tests {
         assert!(!got.has_token());
         assert!(
             got.missing_token_reason
+                .as_ref()
+                .map(crate::env::MissingToken::message)
                 .as_deref()
                 .unwrap()
                 .contains("expired at")
@@ -605,6 +705,8 @@ mod tests {
         assert!(!got.has_token());
         assert!(
             got.missing_token_reason
+                .as_ref()
+                .map(crate::env::MissingToken::message)
                 .as_deref()
                 .unwrap()
                 .contains("there is no saved login at")
@@ -677,7 +779,7 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         write_private_test_file(&path, &format!("{{\"access_token\": \"{TOKEN}\""));
         let got = resolve(&env, ResolveOptions::default());
-        let reason = got.missing_token_reason.unwrap();
+        let reason = got.missing_token_reason.unwrap().message();
         assert!(reason.contains("is not valid JSON"), "{reason}");
         assert!(!reason.contains(TOKEN), "{reason}");
     }

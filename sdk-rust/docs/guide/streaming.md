@@ -161,6 +161,19 @@ nothing. `ScripKey::new(Exchange::Nse, "3045")` or `"NSE|3045".parse::<ScripKey>
 (`Error::SubscriptionLimit`, nothing sent). While the stream is not `CONNECTED` a subscription is only registered and
 sent when it connects; after a reconnect every subscription is sent again. The unsubscribe calls mirror them.
 
+**Use one stream per login.** TradeSmart keeps only the newest stream connection of a login: when a
+second one opens, in the same program or in another, the server closes the first. Both streams then
+reconnect and close each other again and again, and each misses updates meanwhile. Run one stream and
+share its data. The 1,000 subscriptions are therefore in practice the limit of the whole login. The
+sign is this WARN of the target `tradesmart.stream`, repeated:
+
+```text
+WebSocket connection closed by the server (code 1000); reconnecting. If this repeats, another stream is probably using this login: TradeSmart keeps only the newest stream connection of a login
+```
+
+No log line appears until you set up logging ([Logging](logging.md)); without it, the sign is a reconnect
+count (`reconnect_count()`) that keeps rising.
+
 ## State, reconnects and snapshots
 
 `state()` is a `StreamState`: `Disconnected`, `Connecting`, `Authenticating`, `Connected`, `Reconnecting` or `Closed`.
@@ -189,7 +202,9 @@ fn last_seen(stream: &AsyncTradeSmartStream) -> Result<(), Error> {
 ## Live option chains
 
 `stream.option_chain(exchange, symbol, OptionChainOptions)` builds an option chain from the script master and keeps it
-current from touchline ticks, with **no REST requests** (the script-master download is its only HTTP traffic). Give it
+current from touchline ticks, with **no REST requests** (the script-master download is its only HTTP traffic). `symbol`
+is the script master's `Symbol` (`NIFTY`, `BANKNIFTY`); on BFO the common name works too: `SENSEX`, `BANKEX` or a BSE
+stock's name, as well as the code in the file (`BSXOPT`). Give it
 an underlying (`"NSE|26000"`) or a strike; `count` is the number of listed strikes on each side (default 25, at most
 50), `expiry` defaults to the nearest, and `auto_recenter(true)` moves the window when the price moves. `on_update` is an
 async handler called with the chain and the changed row; it runs on the stream's dispatcher, after the stream's own

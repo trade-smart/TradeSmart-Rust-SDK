@@ -97,6 +97,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WsPeer<S> {
         self.ws.send(Message::text(text)).await.is_ok()
     }
 
+    /// Starts the close handshake with `code`.
+    pub(crate) async fn send_close(&mut self, code: u16) {
+        let frame = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+            code: code.into(),
+            reason: "".into(),
+        };
+        self.ws.send(Message::Close(Some(frame))).await.unwrap();
+    }
+
     /// Sends a ping.
     pub(crate) async fn send_ping(&mut self) {
         self.ws

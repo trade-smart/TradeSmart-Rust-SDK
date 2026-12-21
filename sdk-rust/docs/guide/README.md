@@ -35,6 +35,7 @@ an order change your real account: run them only on a test account, with prices 
 | --- | --- |
 | [Getting started](getting-started.md) | API access, install, login, first call, first order (place, status, modify, cancel) |
 | [Login command](login.md) | `tradesmart login`, `token-path` and `logout`: install, every option, the files, the exit codes |
+| [The sandbox](sandbox.md) | TradeSmart's test environment: get access, log in with `--sandbox`, switch your code, go live |
 | [Configuration](configuration.md) | Creating a client, environment variables, every `ClientConfig` setting, rate limits, retries, connections |
 | [Orders](orders.md) | Every order call, prices, validation, the status lifecycle, recovery, sliced orders, GTT and OCO orders |
 | [Streaming](streaming.md) | Handlers, `messages()`, backlog, reconnects, snapshots, live option chains |

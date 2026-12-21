@@ -410,6 +410,7 @@ mod tests {
     use super::*;
     use crate::auth::next_expiry;
     use crate::env::Platform;
+    use crate::environments::Environment;
     use crate::secret::Secret;
     use crate::time_input::IST;
     use crate::token::StoredLogin;
@@ -446,7 +447,7 @@ mod tests {
         };
         // Whatever platform is named, the host's rules apply.
         for platform in [Platform::Windows, Platform::Posix] {
-            write_token_file(&path, &login, platform).unwrap();
+            write_token_file(&path, &login, platform, Environment::Production).unwrap();
             assert_owner_only(&File::open(&path).unwrap());
         }
     }
@@ -503,12 +504,13 @@ mod tests {
             issued_at: issued,
             expires_at: next_expiry(&issued).unwrap(),
         };
-        write_token_file(&path, &login, Platform::Windows).unwrap();
+        write_token_file(&path, &login, Platform::Windows, Environment::Production).unwrap();
         let (logs, guard) = capture_logs();
         read_token_file(
             &path,
             DateTime::<Utc>::from(std::time::SystemTime::now()),
             Platform::Windows,
+            Environment::Production,
         )
         .unwrap()
         .unwrap();
@@ -526,6 +528,7 @@ mod tests {
             &shared,
             DateTime::<Utc>::from(std::time::SystemTime::now()),
             Platform::Windows,
+            Environment::Production,
         )
         .unwrap()
         .unwrap();

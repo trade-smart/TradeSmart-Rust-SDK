@@ -27,7 +27,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::{Future, poll_fn};
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
@@ -42,6 +42,7 @@ use http::header::USER_AGENT;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use super::chain_holders::{ChainFeed, HolderId, HolderTable};
@@ -120,6 +121,10 @@ pub(super) struct Settings {
     pub(super) backoff_base: Duration,
     pub(super) backoff_cap: Duration,
     pub(super) check_token_expiry: bool,
+    /// The note an authentication reject ends with (contract §4.2).
+    pub(super) auth_note: String,
+    /// The environment the stream was built in (its login hints name that environment's login command).
+    pub(super) environment: crate::environments::Environment,
 }
 
 impl Settings {
@@ -215,10 +220,18 @@ impl Shared {
     }
 }
 
-/// When the last frame of a connection arrived (the reader marks it, the supervisor reads it).
+/// The log line of a normal close (1000) by the server: what it does to an older stream of a login (contract §9.5).
+const CLOSED_BY_SERVER: &str = "WebSocket connection closed by the server (code 1000); reconnecting. \
+                                If this repeats, another stream is probably using this login: \
+                                TradeSmart keeps only the newest stream connection of a login";
+
+/// When the last frame of a connection arrived and how the server closed it (the reader marks it, the supervisor
+/// reads it).
 pub(super) struct Liveness {
     opened: Instant,
     last: AtomicU64,
+    /// The server sent a close frame with the code 1000, a normal close.
+    closed_normally: AtomicBool,
 }
 
 impl Liveness {
@@ -226,6 +239,7 @@ impl Liveness {
         Self {
             opened: Instant::now(),
             last: AtomicU64::new(0),
+            closed_normally: AtomicBool::new(false),
         }
     }
 
@@ -312,6 +326,21 @@ pub(super) async fn or_stop<F: Future>(
 }
 
 impl StreamEngine {
+    /// The stream address and the token text the engine connects with (tests only).
+    #[cfg(test)]
+    pub(crate) fn address_and_token(&self) -> (String, String) {
+        (
+            self.inner.settings.ws_url.clone(),
+            self.inner.token().to_owned(),
+        )
+    }
+
+    /// The note an authentication reject ends with (tests only).
+    #[cfg(test)]
+    pub(crate) fn auth_note(&self) -> String {
+        self.inner.settings.auth_note.clone()
+    }
+
     /// An engine in `DISCONNECTED`: nothing is opened and no task started until [`StreamEngine::connect`]. The
     /// configuration is validated; an empty client id is `Error::Configuration`.
     pub(crate) fn new(
@@ -352,6 +381,7 @@ impl StreamEngine {
         );
         let settings = Settings {
             ws_url: config.ws_url.clone(),
+            auth_note: crate::environments::auth_note(config, crate::environments::Side::Stream),
             headers,
             heartbeat: config.heartbeat_interval,
             auth_timeout: config.ws_auth_timeout,
@@ -359,6 +389,9 @@ impl StreamEngine {
             backoff_base: config.reconnect_backoff_base,
             backoff_cap: config.reconnect_backoff_cap,
             check_token_expiry: config.check_token_expiry,
+            environment: config
+                .environment
+                .unwrap_or(crate::environments::Environment::Production),
         };
         Ok(Self {
             inner: Arc::new(Inner {
@@ -694,7 +727,13 @@ impl Inner {
         let StreamToken::Access(token) = &self.creds.token else {
             return Ok(());
         };
-        crate::auth::check_expiry(token, self.settings.check_token_expiry, (self.now)(), "")
+        crate::auth::check_expiry(
+            token,
+            self.settings.check_token_expiry,
+            (self.now)(),
+            "",
+            self.settings.environment,
+        )
     }
 
     fn token(&self) -> &str {
@@ -853,7 +892,9 @@ impl Inner {
             },
         };
         match ack {
-            Some(ack) => proto::ack_verdict(&ack).map_err(AuthFailure::Error),
+            Some(ack) => {
+                proto::ack_verdict(&ack, &self.settings.auth_note).map_err(AuthFailure::Error)
+            }
             None => Err(AuthFailure::Lost),
         }
     }
@@ -939,6 +980,8 @@ impl Inner {
                 "No WebSocket message for {}s; reconnecting",
                 proto::seconds_text(silence)
             )
+        } else if conn.clock.closed_normally.load(Ordering::Acquire) {
+            CLOSED_BY_SERVER.to_owned()
         } else {
             "WebSocket connection lost; reconnecting".to_owned()
         };
@@ -967,6 +1010,12 @@ impl Inner {
             let frame = match item {
                 Ok(Message::Text(text)) => Bytes::from(text),
                 Ok(Message::Binary(data)) => data,
+                Ok(Message::Close(Some(close))) => {
+                    if close.code == CloseCode::Normal {
+                        clock.closed_normally.store(true, Ordering::Release);
+                    }
+                    continue;
+                }
                 Ok(_) => continue,
                 Err(WsError::Capacity(_)) => {
                     ts_warn!(

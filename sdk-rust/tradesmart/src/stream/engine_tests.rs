@@ -295,7 +295,7 @@ async fn loopback_connect_authenticates_with_the_user_agent() {
         (peer, frame)
     });
     result.unwrap();
-    assert_eq!(peer.user_agent.as_deref(), Some("tradesmart-rust/2.3.0"));
+    assert_eq!(peer.user_agent.as_deref(), Some("tradesmart-rust/2.4.0"));
     assert_eq!(
         frame,
         format!(
@@ -338,7 +338,7 @@ async fn loopback_a_configured_user_agent_keeps_the_sdk_token() {
     result.unwrap();
     assert_eq!(
         peer.user_agent.as_deref(),
-        Some("my-strategy/1.0 tradesmart-rust/2.3.0")
+        Some("my-strategy/1.0 tradesmart-rust/2.4.0")
     );
     tokio::join!(engine.close(), peer.finish());
     assert_no_task_leak(&handle, base).await;
@@ -427,7 +427,7 @@ async fn a_rejected_ack_is_an_authentication_error_with_the_status_cleaned() {
     assert!(err.is_authentication(), "{err:?}");
     assert_eq!(
         err.to_string(),
-        "WebSocket authentication rejected (s=Not _Ok)"
+        "WebSocket authentication rejected (s=Not _Ok) (this stream: production, 127.0.0.1:9)"
     );
     assert_eq!(err.as_api().unwrap().endpoint, "WebSocket");
     assert_eq!(rig.sink.states(), [Connecting, Authenticating, Closed]);
@@ -811,6 +811,29 @@ async fn a_ping_keeps_the_connection_alive() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_normal_close_by_the_server_names_the_likely_second_stream() {
+    const HINT: &str = "WebSocket connection closed by the server (code 1000); reconnecting. \
+                        If this repeats, another stream is probably using this login: \
+                        TradeSmart keeps only the newest stream connection of a login";
+    const LOST: &str = "WebSocket connection lost; reconnecting";
+    for (code, expected, other) in [(1000, HINT, LOST), (1001, LOST, HINT)] {
+        let (logs, _guard) = capture_logs();
+        let mut rig = rig(&config(|_| {}));
+        let mut peer = connect(&mut rig).await;
+        peer.send_close(code).await;
+        rig.sink.until_state(Reconnecting, 1).await;
+        peer.finish().await;
+        let mut next = rig.server.accept().await;
+        next.auth_ok().await;
+        rig.sink.until_state(Connected, 2).await;
+        let text = logs.text();
+        assert_eq!(text.matches(expected).count(), 1, "{code}: {text}");
+        assert!(!text.contains(other), "{code}: {text}");
+        close(&rig.engine, next).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_dropped_connection_reconnects_with_backoff_and_resubscribes_once() {
     let (logs, _guard) = capture_logs();
     let (handle, base) = baseline();
@@ -1017,7 +1040,8 @@ async fn a_rejection_on_a_reconnect_is_terminal() {
         rig.sink.ended(),
         Some(Some((
             "AuthenticationError".to_owned(),
-            "WebSocket authentication rejected (s=Not_Ok)".to_owned()
+            "WebSocket authentication rejected (s=Not_Ok) (this stream: production, 127.0.0.1:9)"
+                .to_owned()
         )))
     );
     assert_eq!(rig.dial.dial_times().len(), 2);

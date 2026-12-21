@@ -425,6 +425,92 @@ async fn a_silenced_stream_is_found_then_resume_recovers_it() {
     broker.close().await;
 }
 
+/// Four SENSEX strikes, filed under `BSXOPT` as on BFO; returns their expiry.
+fn add_sensex(broker: &OfflineBroker) -> NaiveDate {
+    let expiry: NaiveDate = crate::client::utc_now()
+        .with_timezone(&IST)
+        .date_naive()
+        .checked_add_days(Days::new(30))
+        .unwrap();
+    let date = expiry.format("%y%b").to_string().to_uppercase();
+    for strike in [84000, 84100, 84200, 84300] {
+        for (kind, suffix) in [("CE", "1"), ("PE", "2")] {
+            broker
+                .add_instrument(
+                    Instrument::new(
+                        "BFO",
+                        format!("{strike}{suffix}"),
+                        format!("SENSEX{date}{strike}{kind}"),
+                    )
+                    .kind("OPTIDX")
+                    .expiry(expiry)
+                    .strike(Decimal::from(strike))
+                    .option_type(kind)
+                    .underlying("BSXOPT")
+                    .lot_size(20),
+                )
+                .unwrap();
+        }
+    }
+    expiry
+}
+
+#[tokio::test]
+async fn a_bfo_live_chain_opens_by_its_common_name_and_recentres() {
+    let broker = broker().await;
+    let expiry = add_sensex(&broker);
+    let stream = started(&broker, &Recorder::default()).await;
+    let options = OptionChainOptions::default()
+        .expiry(expiry)
+        .strike(84000)
+        .count(1);
+    let chain = stream
+        .option_chain(Exchange::Bfo, " sensex ", options)
+        .await
+        .unwrap();
+    // As passed, trimmed: never the code found for it.
+    assert_eq!(chain.symbol(), "sensex");
+    assert_eq!(chain.strikes(), [dec("84000"), dec("84100")]);
+    chain.recenter(84200).await.unwrap();
+    assert_eq!(chain.strikes(), [dec("84200"), dec("84300")]);
+    assert_eq!(chain.snapshot().tradingsymbol, "sensex");
+    chain.close().await;
+    stream.close().await;
+    broker.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_blocking_bfo_live_chain_opens_by_its_common_name_and_recentres() {
+    let broker = broker().await;
+    let expiry = add_sensex(&broker);
+    let (id, options) = (broker.client_id().to_owned(), broker.client_options());
+    let (symbol, strikes, moved) = tokio::task::spawn_blocking(move || {
+        let client = crate::TradeSmart::new(id, options).unwrap();
+        let options = crate::blocking::StreamOptions::default();
+        let stream = crate::TradeSmartStream::from_client(&client, options).unwrap();
+        stream.start().unwrap();
+        let options = crate::blocking::OptionChainOptions::default()
+            .expiry(expiry)
+            .strike(84000)
+            .count(1);
+        let chain = stream
+            .option_chain(Exchange::Bfo, "Sensex", options)
+            .unwrap();
+        let strikes = chain.strikes();
+        chain.recenter(84200).unwrap();
+        let seen = (chain.symbol().to_owned(), strikes, chain.strikes());
+        chain.close();
+        stream.close();
+        seen
+    })
+    .await
+    .unwrap();
+    assert_eq!(symbol, "Sensex");
+    assert_eq!(strikes, [dec("84000"), dec("84100")]);
+    assert_eq!(moved, [dec("84200"), dec("84300")]);
+    broker.close().await;
+}
+
 #[tokio::test]
 async fn a_live_option_chain_over_the_broker_gets_rows_and_ticks() {
     let broker = broker().await;

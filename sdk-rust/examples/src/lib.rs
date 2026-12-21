@@ -65,6 +65,10 @@ pub struct GuideOrders;
 pub struct GuideReference;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../docs/guide/sandbox.md")]
+pub struct GuideSandbox;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../docs/guide/streaming.md")]
 pub struct GuideStreaming;
 

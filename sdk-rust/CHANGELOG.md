@@ -5,6 +5,81 @@ with the same version) are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] — 2026-12-21
+
+Default `User-Agent`: `tradesmart-rust/2.4.0`. A minor release: the sandbox switch, which lets the same program run
+against TradeSmart's sandbox (its test environment) and against your live account. The crates `tradesmart` and
+`tradesmart-cli` stay at one version.
+
+### Added
+
+- **`ClientConfig::environment`** (an `Option<Environment>`: `Environment::Production` or `Environment::Sandbox`;
+  `None`, not set, means production), the four constants `SANDBOX_BASE_URL`, `SANDBOX_WS_URL`,
+  `SANDBOX_AUTHORIZE_URL` and `SANDBOX_SCRIPT_MASTER_BASE_URL`, and the method `environment()` on `AsyncTradeSmart`,
+  `TradeSmart`, `AsyncTradeSmartStream` and `TradeSmartStream`. In the sandbox every address left at its production
+  default is replaced when the client or stream is built, and the production host, a non-ASCII host and a `%` or `\`
+  in the host part (an encoded host) are refused in `base_url`, `ws_url` and `authorize_url`. `Debug` of a client or stream shows the environment, and a sandbox client or stream logs one INFO
+  line (`sandbox environment: REST host <host>`). Any other value of the `ClientConfig::from_map` key `environment` is an
+  `Error::Configuration`.
+- **`TRADESMART_ENVIRONMENT`**, read by `from_env`, `from_env_with`, the streams' `from_env` and the login command only
+  (`production` or `sandbox`; a bad value, or one that contradicts the config, is an `Error::Configuration`). The
+  sandbox reads its own variables (`TRADESMART_SANDBOX_CLIENT_ID`, `TRADESMART_SANDBOX_ACCESS_TOKEN`,
+  `TRADESMART_SANDBOX_APP_KEY`, `TRADESMART_SANDBOX_SECRET_KEY`, `TRADESMART_SANDBOX_TOKEN_FILE`) and its own saved
+  login; neither environment reads the other's.
+- **`tradesmart login --sandbox`**, also `token-path --sandbox` and `logout --sandbox` (or
+  `TRADESMART_ENVIRONMENT=sandbox`): the sandbox login page, `sandbox-token.json` (it holds `"environment": "sandbox"`)
+  and `sandbox-credentials.json`. The command never saves over or removes a login of the other environment, and a
+  client refuses a saved login of the other environment.
+- The guide page "The sandbox", the example `sandbox` and the conformance vectors `environment.json`.
+- **`impl FromStr for Environment`**: `"sandbox".parse::<Environment>()` takes exactly `production` or `sandbox`, the
+  rule of `ClientConfig::from_map`; anything else is `Error::Configuration`
+  (`environment must be 'production' or 'sandbox'`).
+- **Telling the environments apart.** When `TRADESMART_ENVIRONMENT` (not `--sandbox` or the config) chose the sandbox,
+  the login command prints
+  `(selected by TRADESMART_ENVIRONMENT=sandbox; unset it, or set it to production, for your live account)` after its
+  first line (`logout` and `token-path` on stderr), and `from_env` adds it to its errors (also the error of the first
+  call when an app key let `from_env` build a client without a token). A production `from_env` that finds no saved
+  login but a sandbox one in the default folder says so. The sandbox login asks `Sandbox client id: `,
+  `Sandbox app key: ` and `Sandbox secret key: `, and names a production variable it ignores right before asking for
+  that value (`TRADESMART_CLIENT_ID is ignored in the sandbox; set TRADESMART_SANDBOX_CLIENT_ID`); its saved line says
+  when `from_env` uses the file.
+- A production client or stream with an address on the sandbox host (for example built from a sandbox client's
+  `config()`, or with the sandbox URLs typed by hand) logs one WARN event per address with the target `tradesmart`:
+  `environment 'production' uses the sandbox host in base_url; for the sandbox set environment sandbox; for production
+  build the client from a default config, not from a sandbox client's config`. Setting the sandbox environment (and
+  removing the URLs) ends it.
+- The `login` service of `compose.yaml` passes `TRADESMART_ENVIRONMENT` and the sandbox client id, App Key, Secret Key
+  and access token variables (not a token-file variable: a host path means nothing in the container).
+
+### Changed
+
+- **One stream per login is now documented, and the log says when it is the likely problem.** TradeSmart
+  keeps only the newest stream connection of a login, so two streams of one login close each other in a
+  loop. When the server closes a stream normally (code 1000), the warning now reads `WebSocket connection
+  closed by the server (code 1000); reconnecting. If this repeats, another stream is probably using this
+  login: ...` instead of `WebSocket connection lost; reconnecting`. Reconnecting itself is unchanged.
+- **The live option chain takes common names on BFO.** `stream.option_chain(Exchange::Bfo, "SENSEX", options)` now
+  opens the options the exchange files under `BSXOPT`; so do `BANKEX`, `SENSEX50` and the BSE stock names. The codes
+  work as before. When nothing matches on BFO, the error lists the closest names with their codes (`SENSEX (BSXOPT)`).
+- `historical_data` (`TPSeries`) calls are now limited client-side to 500 per minute (was 1000); the per-second limit
+  (100) and the quote limits are unchanged.
+- `config()` of a client holds the resolved configuration (its `environment` set); `ClientConfig::default()` itself
+  leaves it unset. `build_authorize_url` resolves the environment of its configuration first.
+- The `Debug` of a client shows the environment in both environments
+  (`AsyncTradeSmart { client_id: "X", environment: production }`), and so does a stream's.
+- For production users: `config()` of a client built from a configuration that leaves `environment` unset now reports
+  `environment: Some(Environment::Production)`;
+  `from_env`, `from_env_with` and the streams' `from_env` return an `Error::Configuration` when
+  `TRADESMART_ENVIRONMENT` holds anything but `production` or `sandbox` (blank is unset), instead of ignoring it; and
+  `tradesmart login` and `logout` first read the existing token file's environment: they refuse to save over, or
+  remove, a sandbox login, naming the logout command that removes it. On Windows a printed command whose path is
+  quoted for PowerShell only is followed by `(PowerShell)`, in these refusals and in the forget-keys hints too.
+- An `Error::Authentication` the server sent (and a refused `generate_session`) ends with the client's environment and
+  REST host, for example `(this client: production, v2api.tradesmartonline.in)`; a stream's authentication reject
+  with `(this stream: <environment>, <WebSocket host>)`.
+- A stream built with `from_client` and a `StreamOptions::config` of the other environment: the error now ends with
+  `leave environment unset in the stream's config (or pass no config) and the stream takes the client's`.
+
 ## [2.3.0] — 2026-12-09
 
 The first version of the TradeSmart SDK for Rust. **TradeSmart SDK behaviour 2.0 — full**; it matches the Python SDK

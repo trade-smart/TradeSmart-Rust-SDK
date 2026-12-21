@@ -10,6 +10,7 @@ a test keeps equal to the public API. This page lists what exists.
 | Group | Methods |
 | --- | --- |
 | Construction | `new(client_id, ClientOptions)`, `from_env(ClientConfig)`, `from_env_with(FromEnvOptions)`, `close()` |
+| Environment | `environment()` (`Environment::Production` or `Environment::Sandbox`; also on both streams, see [The sandbox](sandbox.md)) |
 | Login and token | `login_url()`, `generate_session(code)`, `set_access_token(&str)`, `set_token(AccessToken)`, `access_token()`, `client_id()`, `config()` |
 | Account | `profile`, `margins`, `positions`, `holdings(HoldingsOptions)` |
 | Orders | `place_order`, `place_sliced_order`, `modify_order`, `cancel_order`, `exit_order`, `orders`, `order_history`, `trades`, `order_margin` |
@@ -34,7 +35,7 @@ acknowledgements, `Unknown`).
 `PlaceOrderParams`, `ModifyOrderParams`, `PlaceSlicedOrderParams`, `OrderMarginParams`, `PlaceGttParams`,
 `ModifyGttParams`, `PlaceOcoParams`, `ModifyOcoParams`, `OcoLeg`, `OptionGreeksOptions`, `ClientOptions`, `FromEnvOptions`,
 `HoldingsOptions`, `HistoricalDataOptions`, `InstrumentsOptions`, `DownloadInstrumentsOptions`, `RequestOptions`; `Price`, `TimeInput`, `ScripKey`, `Payload`, `Value`,
-`Secret`, `AccessToken`, `ClientConfig`, `RateLimitMode`, `ConfigValue`; the raw-value types `Text`, `RawObject`, `RawValue`,
+`Secret`, `AccessToken`, `ClientConfig` (with `environment: Option<Environment>`), `Environment` (also `"sandbox".parse::<Environment>()`, exactly `production` or `sandbox`), `RateLimitMode`, `ConfigValue`; the sandbox addresses `SANDBOX_BASE_URL`, `SANDBOX_WS_URL`, `SANDBOX_AUTHORIZE_URL` and `SANDBOX_SCRIPT_MASTER_BASE_URL` (use the switch; never hand-set them); the raw-value types `Text`, `RawObject`, `RawValue`,
 `NumberText`; helpers `round_to_tick` (which returns `InvalidInput`), `rejection_kind`,
 `build_authorize_url`, `compute_checksum`, and the constants `VERSION` and `IST`.
 
@@ -72,4 +73,4 @@ Response models: `UserDetails`, `Limits`, `Position`, `Holding`, `Order`, `Order
 `OfflineRequest`; the [Testing](testing.md) page). `cli`: the login command's implementation,
 `tradesmart::cli::run(args, stdin, stdout, stderr, &Interrupt) -> i32` and `tradesmart::cli::Interrupt` (`new`,
 `trigger`, `is_triggered`, `is_committing`, `claim_exit`, `claim_cancelled_line`); the `tradesmart` program of the `tradesmart-cli`
-crate calls it (see [Login command](login.md)).
+crate calls it (see [Login command](login.md)). Each command takes `--sandbox` to work in the sandbox ([The sandbox](sandbox.md)).

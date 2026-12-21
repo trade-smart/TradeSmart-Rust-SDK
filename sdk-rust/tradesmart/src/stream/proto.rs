@@ -91,8 +91,9 @@ pub(crate) fn ack_accepted(status: &str) -> bool {
 }
 
 /// The outcome of an `ak`: `Ok` when accepted, else `Error::Authentication` with endpoint `WebSocket`, whose message
-/// shows the server's `s` redacted, cleaned and cut to 500 characters (Python 2.3.0, P1).
-pub(crate) fn ack_verdict(ack: &ConnectAck) -> Result<(), Error> {
+/// shows the server's `s` redacted, cleaned and cut to 500 characters, then `note`, the stream's environment note
+/// (contract §4.2).
+pub(crate) fn ack_verdict(ack: &ConnectAck, note: &str) -> Result<(), Error> {
     let status = ack.status.as_deref();
     if status.is_some_and(ack_accepted) {
         return Ok(());
@@ -102,7 +103,7 @@ pub(crate) fn ack_verdict(ack: &ConnectAck) -> Result<(), Error> {
         |s| redact_and_clean(s, Some(STATUS_LIMIT)),
     );
     Err(Error::authentication(ApiError::new(
-        &format!("WebSocket authentication rejected (s={shown})"),
+        &format!("WebSocket authentication rejected (s={shown}){note}"),
         "WebSocket",
         None,
         None,
@@ -167,9 +168,9 @@ mod tests {
 
     #[test]
     fn a_rejection_is_an_authentication_error_with_the_status_cleaned() {
-        assert!(ack_verdict(&ack(r#"{"t":"ak","s":"OK"}"#)).is_ok());
+        assert!(ack_verdict(&ack(r#"{"t":"ak","s":"OK"}"#), "").is_ok());
         let frame = format!(r#"{{"t":"ak","s":"Not\u001b_Ok{}"}}"#, '\u{202e}');
-        let err = ack_verdict(&ack(&frame)).unwrap_err();
+        let err = ack_verdict(&ack(&frame), "").unwrap_err();
         assert!(err.is_authentication(), "{err:?}");
         assert_eq!(
             err.to_string(),
@@ -179,7 +180,7 @@ mod tests {
         assert_eq!(api.endpoint, "WebSocket");
         assert_eq!(api.http_status, None);
         assert!(api.raw.is_some());
-        let err = ack_verdict(&ack(r#"{"t":"ak"}"#)).unwrap_err();
+        let err = ack_verdict(&ack(r#"{"t":"ak"}"#), "").unwrap_err();
         assert_eq!(
             err.to_string(),
             "WebSocket authentication rejected (s=None)"
@@ -189,11 +190,12 @@ mod tests {
     #[test]
     fn a_long_or_secret_status_is_cut_and_redacted() {
         let long = "x".repeat(600);
-        let err = ack_verdict(&ack(&format!(r#"{{"t":"ak","s":"{long}"}}"#))).unwrap_err();
+        let err = ack_verdict(&ack(&format!(r#"{{"t":"ak","s":"{long}"}}"#)), "").unwrap_err();
         let shown = err.to_string();
         assert!(shown.ends_with("…)"), "{shown}");
         assert_eq!(shown.chars().filter(|c| *c == 'x').count(), 500);
-        let err = ack_verdict(&ack(r#"{"t":"ak","s":"Bearer abcdefghijklmnop1234"}"#)).unwrap_err();
+        let err =
+            ack_verdict(&ack(r#"{"t":"ak","s":"Bearer abcdefghijklmnop1234"}"#), "").unwrap_err();
         assert!(!err.to_string().contains("abcdefghijklmnop1234"), "{err}");
     }
 

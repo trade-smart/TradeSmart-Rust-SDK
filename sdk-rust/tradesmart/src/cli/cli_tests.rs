@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::net::{TcpListener as StdListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -37,6 +38,35 @@ struct Ran {
     code: i32,
     out: String,
     err: String,
+    /// stdout and stderr in the order they were written.
+    both: String,
+}
+
+/// One of the command's two outputs: keeps its own bytes and adds them to the shared, ordered record of both.
+struct Tee {
+    own: Vec<u8>,
+    both: Rc<RefCell<Vec<u8>>>,
+}
+
+impl Tee {
+    fn new(both: &Rc<RefCell<Vec<u8>>>) -> Self {
+        Self {
+            own: Vec::new(),
+            both: Rc::clone(both),
+        }
+    }
+}
+
+impl Write for Tee {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.own.extend_from_slice(buf);
+        self.both.borrow_mut().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 impl Ran {
@@ -254,8 +284,9 @@ impl Setup {
 
     /// Runs the command with `args` reading `stdin`.
     fn run_on(&self, args: &[&str], stdin: &mut dyn BufRead) -> Ran {
-        let mut out = Vec::new();
-        let mut err = Vec::new();
+        let both = Rc::new(RefCell::new(Vec::new()));
+        let mut out = Tee::new(&both);
+        let mut err = Tee::new(&both);
         let opener = |url: &str| self.open(url);
         let terminal = self.terminal.clone();
         let no_echo = move || {
@@ -279,10 +310,12 @@ impl Setup {
                 interrupt: &self.interrupt,
             },
         );
+        let both = String::from_utf8(both.take()).unwrap();
         Ran {
             code,
-            out: String::from_utf8(out).unwrap(),
-            err: String::from_utf8(err).unwrap(),
+            out: String::from_utf8(out.own).unwrap(),
+            err: String::from_utf8(err.own).unwrap(),
+            both,
         }
     }
 
@@ -832,9 +865,14 @@ fn a_browser_login_saves_the_token_and_the_typed_keys() {
     );
     assert!(ran.out.contains("App key: ") && ran.out.contains("Secret key: "));
     // The files.
-    let saved = read_token_file(&token_file, crate::client::utc_now(), setup.env.platform())
-        .unwrap()
-        .unwrap();
+    let saved = read_token_file(
+        &token_file,
+        crate::client::utc_now(),
+        setup.env.platform(),
+        Environment::Production,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(saved.client_id, CLIENT);
     assert_eq!(saved.access_token.expose(), TOKEN);
     assert_eq!(saved.expires_at, expiry);
@@ -1011,6 +1049,7 @@ fn the_account_check_ignores_letter_case_and_keeps_the_servers_spelling() {
         &setup.token_file(),
         crate::client::utc_now(),
         setup.env.platform(),
+        Environment::Production,
     )
     .unwrap()
     .unwrap();
@@ -1059,7 +1098,7 @@ fn a_token_file_that_is_not_the_default_prints_the_shell_hints() {
             "{}",
             ran.out
         );
-        for hint in env_hints(&text, platform) {
+        for hint in env_hints(&text, platform, "TRADESMART_TOKEN_FILE") {
             assert!(ran.out.contains(&format!("  {hint}\n")), "{hint}");
         }
         let (arg, _) = command_arg(&text, platform);
@@ -1153,7 +1192,8 @@ fn the_redirect_port_cannot_be_bound_twice() {
 #[test]
 fn the_busy_port_message_on_windows_covers_recent_use_and_reserved_ports() {
     use std::net::Ipv4Addr;
-    let windows = super::login::busy_port_message(Ipv4Addr::LOCALHOST, 8080, true);
+    let windows =
+        super::login::busy_port_message(Ipv4Addr::LOCALHOST, 8080, true, "tradesmart login");
     for part in [
         "Cannot use port 8080",
         "in use, recently used or reserved by Windows",
@@ -1163,7 +1203,8 @@ fn the_busy_port_message_on_windows_covers_recent_use_and_reserved_ports() {
     ] {
         assert!(windows.contains(part), "{part:?} in {windows}");
     }
-    let elsewhere = super::login::busy_port_message(Ipv4Addr::LOCALHOST, 8080, false);
+    let elsewhere =
+        super::login::busy_port_message(Ipv4Addr::LOCALHOST, 8080, false, "tradesmart login");
     assert!(
         elsewhere.contains("another program is listening on 127.0.0.1:8080"),
         "{elsewhere}"
@@ -1190,7 +1231,12 @@ fn a_busy_port_opens_no_browser_and_asks_for_the_whole_redirect_url() {
     // The message for this platform: Windows also names recently used and reserved ports (both wordings are
     // pinned by the test above; the first public CI run on Windows failed on a Linux-only text here).
     let expected = if cfg!(windows) {
-        super::login::busy_port_message(std::net::Ipv4Addr::LOCALHOST, port, true)
+        super::login::busy_port_message(
+            std::net::Ipv4Addr::LOCALHOST,
+            port,
+            true,
+            "tradesmart login",
+        )
     } else {
         format!(
             "Cannot use port {port}: another program is listening on 127.0.0.1:{port}, so the redirect after the \
@@ -1532,6 +1578,7 @@ fn an_interrupt_right_after_the_exchange_still_saves_and_succeeds() {
         &setup.token_file(),
         crate::client::utc_now(),
         setup.env.platform(),
+        Environment::Production,
     )
     .unwrap()
     .unwrap();
@@ -2007,18 +2054,22 @@ fn the_shell_texts() {
     assert_eq!(powershell_quote("C:\\it's"), "'C:\\it''s'");
     assert_eq!(powershell_quote("a\u{2019}b"), "'a\u{2019}\u{2019}b'");
     assert_eq!(
-        env_hints("/x/t.json", Platform::Posix),
+        env_hints("/x/t.json", Platform::Posix, "TRADESMART_TOKEN_FILE"),
         ["export TRADESMART_TOKEN_FILE='/x/t.json'"]
     );
     assert_eq!(
-        env_hints("C:\\x\\t.json", Platform::Windows),
+        env_hints("C:\\x\\t.json", Platform::Windows, "TRADESMART_TOKEN_FILE"),
         [
             "PowerShell: $env:TRADESMART_TOKEN_FILE = 'C:\\x\\t.json'",
             "cmd:        set \"TRADESMART_TOKEN_FILE=C:\\x\\t.json\""
         ]
     );
     assert_eq!(
-        env_hints("C:\\100%\\t.json", Platform::Windows)[1],
+        env_hints(
+            "C:\\100%\\t.json",
+            Platform::Windows,
+            "TRADESMART_TOKEN_FILE"
+        )[1],
         "cmd:        (this path cannot be quoted safely for cmd; use PowerShell)"
     );
     assert_eq!(
@@ -2033,9 +2084,12 @@ fn the_shell_texts() {
         command_arg("C:\\$x", Platform::Windows),
         ("'C:\\$x'".to_owned(), true)
     );
-    assert_eq!(quoted_arg("SYNTH-01_a.b", Platform::Posix), "SYNTH-01_a.b");
-    assert_eq!(quoted_arg("a b", Platform::Posix), "'a b'");
-    assert_eq!(quoted_arg("", Platform::Windows), "\"\"");
+    assert_eq!(
+        quoted_arg("SYNTH-01_a.b", Platform::Posix).0,
+        "SYNTH-01_a.b"
+    );
+    assert_eq!(quoted_arg("a b", Platform::Posix).0, "'a b'");
+    assert_eq!(quoted_arg("", Platform::Windows).0, "\"\"");
 }
 
 #[test]
@@ -2153,5 +2207,1041 @@ fn the_command_installs_no_signal_handler_and_never_prints_directly() {
         ] {
             assert!(!text.contains(banned), "{banned} in {}", path.display());
         }
+    }
+}
+
+// ---- the sandbox (contract §6.6 and §6.8): --sandbox, TRADESMART_ENVIRONMENT, the sandbox variables, token file and
+// saved keys, and the refusals to save over or remove the other environment's login ----
+
+const SANDBOX_FIRST_LINE: &str =
+    "SANDBOX: logging in to the TradeSmart sandbox (UAT), not your live account.";
+const SANDBOX_ACCESS_HINT: &str =
+    "No sandbox access yet? Email support@tradesmartonline.in or call 022 6120 8000.";
+const SAVED_TOKEN: &str = "synthetic-saved-token";
+
+impl Setup {
+    /// A setup whose REST address is `server` and whose login page is left at its default (the environment replaces
+    /// it), so a sandbox login prints the sandbox address.
+    fn sandbox_with(server: &TokenServer, input: &str) -> Self {
+        let mut setup = Setup::new().with_server(server).input(input);
+        setup.config.authorize_url = ClientConfig::default().authorize_url;
+        setup
+    }
+
+    /// The sandbox token file the command uses by default.
+    fn sandbox_token_file(&self) -> PathBuf {
+        crate::token::resolve_token_path(&self.env, Environment::Sandbox).unwrap()
+    }
+
+    /// Saves a login of `environment` for `client_id` at `path`.
+    fn save_login(&self, path: &Path, client_id: &str, environment: Environment) {
+        let issued = crate::client::utc_now().with_timezone(&IST);
+        let login = crate::token::StoredLogin {
+            client_id: client_id.to_owned(),
+            access_token: Secret::new(SAVED_TOKEN),
+            issued_at: issued,
+            expires_at: crate::auth::next_expiry(&issued).unwrap(),
+        };
+        crate::token::store::write_token_file(path, &login, self.env.platform(), environment)
+            .unwrap();
+    }
+}
+
+/// The input of a sandbox login by paste: both keys, then the code.
+fn paste_input() -> String {
+    format!("{APP_KEY}\n{SECRET_KEY}\n{CODE}\n")
+}
+
+/// `path` as one argument of a command the CLI prints (quoted for the setup's shell).
+fn arg_of(setup: &Setup, path: &Path) -> String {
+    crate::shell::command_arg(&path.display().to_string(), setup.env.platform()).0
+}
+
+fn text_of(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+fn sandbox_authorize_url() -> &'static str {
+    crate::config::SANDBOX_AUTHORIZE_URL
+}
+
+#[test]
+fn the_sandbox_flag_is_accepted_on_every_command() {
+    for command in ["login", "token-path", "logout"] {
+        let args = super::args::parse(vec![command.into(), "--sandbox".into()])
+            .unwrap_or_else(|e| panic!("{command}: {e}"));
+        assert!(args.sandbox, "{command}");
+    }
+    let args = super::args::parse(vec!["--sandbox".into()]).unwrap();
+    assert!(args.sandbox && args.command == super::args::Command::Login);
+    let err = super::args::parse(vec!["login".into(), "--sandbox=yes".into()])
+        .err()
+        .unwrap();
+    assert!(err.contains("--sandbox takes no value"), "{err}");
+    let ran = Setup::new().run(&["--help"]);
+    assert_eq!(ran.code, EXIT_OK);
+    for text in [
+        "--sandbox",
+        "TRADESMART_SANDBOX_TOKEN_FILE",
+        "TRADESMART_SANDBOX_CLIENT_ID",
+        "TRADESMART_SANDBOX_SECRET_KEY",
+        "TRADESMART_ENVIRONMENT=sandbox",
+    ] {
+        assert!(ran.out.contains(text), "{text} not in {}", ran.out);
+    }
+}
+
+#[test]
+fn token_path_sandbox_prints_the_sandbox_path_beside_the_production_default() {
+    let mut setup = Setup::new();
+    setup.env.remove("TRADESMART_TOKEN_FILE");
+    let production = crate::token::resolve_token_path(&setup.env, Environment::Production).unwrap();
+    let ran = setup.run(&["token-path", "--sandbox"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    assert_eq!(
+        ran.out.trim(),
+        production
+            .with_file_name("sandbox-token.json")
+            .display()
+            .to_string()
+    );
+    assert!(!ran.out.contains("SANDBOX:"), "the login's first line");
+}
+
+#[test]
+fn token_path_sandbox_ignores_the_production_variable_and_honours_its_own() {
+    // Only the production file variable set: the sandbox default, never the production variable's file.
+    let setup = Setup::new();
+    let ran = setup.run(&["token-path", "--sandbox"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    assert_eq!(
+        ran.out.trim(),
+        setup.sandbox_token_file().display().to_string()
+    );
+    assert_ne!(ran.out.trim(), setup.token_file().display().to_string());
+
+    let mut setup = Setup::new();
+    let mine = setup.env.root().join("mine-sandbox.json");
+    setup
+        .env
+        .set("TRADESMART_SANDBOX_TOKEN_FILE", mine.to_str().unwrap());
+    let ran = setup.run(&["token-path", "--sandbox"]);
+    assert_eq!(ran.out.trim(), mine.display().to_string());
+
+    let setup = Setup::new();
+    let ran = setup.run(&["token-path", "--sandbox", "--token-file", "named.json"]);
+    assert_eq!(
+        ran.out.trim(),
+        setup.env.cwd().join("named.json").display().to_string()
+    );
+}
+
+#[test]
+fn a_sandbox_login_by_paste_prints_the_sandbox_texts() {
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(
+        ran.out.lines().next(),
+        Some(SANDBOX_FIRST_LINE),
+        "{}",
+        ran.out
+    );
+    let token_file = setup.sandbox_token_file();
+    for want in [
+        "Sandbox app key: ".to_owned(),
+        "Sandbox secret key: ".to_owned(),
+        format!(
+            "Open this URL in a browser and log in:\n{}?client_id={APP_KEY}\n",
+            sandbox_authorize_url()
+        ),
+        "Logged in to the SANDBOX as Synthetic User (SYNTH01).\n".to_owned(),
+        format!(
+            "Saved to {}; TradeSmart::from_env() uses it when the config sets environment sandbox or \
+             TRADESMART_ENVIRONMENT=sandbox.\n",
+            token_file.display()
+        ),
+        "Remove the saved login with `tradesmart logout --sandbox`.\n".to_owned(),
+    ] {
+        assert!(ran.out.contains(&want), "{want:?} not in {}", ran.out);
+    }
+    assert!(
+        !ran.out.contains(SANDBOX_ACCESS_HINT),
+        "a login that gave its client id is not told how to get access:\n{}",
+        ran.out
+    );
+    assert!(
+        !ran.out.contains("No TradeSmart account yet?"),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("Logged in as"), "{}", ran.out);
+    let saved = read_token_file(
+        &token_file,
+        crate::client::utc_now(),
+        setup.env.platform(),
+        Environment::Sandbox,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(saved.client_id, CLIENT);
+    assert_eq!(saved.access_token.expose(), TOKEN);
+    assert!(
+        text_of(&token_file).contains("\"environment\": \"sandbox\""),
+        "the sandbox token file lacks its environment field"
+    );
+    assert!(
+        !setup.token_file().exists(),
+        "the production file was written"
+    );
+    // The keys went to the sandbox's file, beside the token file in use.
+    let keys_file = crate::token::keys::key_file_path(&token_file, Environment::Sandbox);
+    assert_eq!(
+        keys_file.file_name().unwrap().to_str().unwrap(),
+        "sandbox-credentials.json"
+    );
+    let keys = read_saved_keys(&keys_file, CLIENT, setup.env.platform())
+        .unwrap()
+        .unwrap();
+    assert_eq!(keys.app_key.as_deref(), Some(APP_KEY));
+    assert!(!token_file.with_file_name(KEY_FILE_NAME).exists());
+    assert_no_secret(&ran);
+}
+
+#[test]
+fn the_first_login_hint_is_shown_only_on_a_first_sandbox_login() {
+    // The input ends at the client id prompt.
+    let setup = Setup::new();
+    let ran = setup.run(&["login", "--sandbox"]);
+    assert_eq!(ran.code, EXIT_USAGE, "{ran:?}");
+    assert_eq!(ran.out.lines().next(), Some(SANDBOX_FIRST_LINE));
+    assert!(ran.out.contains(SANDBOX_ACCESS_HINT), "{}", ran.out);
+    assert!(
+        ran.err
+            .contains("No client id given: pass --client-id or set TRADESMART_SANDBOX_CLIENT_ID."),
+        "{}",
+        ran.err
+    );
+    assert!(!ran.err.contains("TRADESMART_CLIENT_ID"), "{}", ran.err);
+
+    let again = Setup::new();
+    again.save_login(&again.sandbox_token_file(), CLIENT, Environment::Sandbox);
+    let ran = again.run(&["login", "--sandbox"]);
+    assert_eq!(ran.code, EXIT_USAGE, "{ran:?}");
+    assert!(
+        !ran.out.contains("No sandbox access yet?"),
+        "a returning user is told again:\n{}",
+        ran.out
+    );
+    assert_eq!(ran.out.lines().next(), Some(SANDBOX_FIRST_LINE));
+}
+
+#[test]
+fn the_sandbox_login_reads_only_the_sandbox_variables() {
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &format!("{CODE}\n"));
+    for (name, value) in [
+        ("TRADESMART_CLIENT_ID", "PRODID1"),
+        ("TRADESMART_APP_KEY", "production-app-key-1"),
+        ("TRADESMART_SECRET_KEY", "production-secret-1"),
+        ("TRADESMART_SANDBOX_CLIENT_ID", CLIENT),
+        ("TRADESMART_SANDBOX_APP_KEY", APP_KEY),
+        ("TRADESMART_SANDBOX_SECRET_KEY", SECRET_KEY),
+    ] {
+        setup.env.set(name, value);
+    }
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    // The one exchange carries the checksum of the sandbox keys.
+    assert_eq!(server.requests().len(), 1);
+    let sandbox_sum = compute_checksum(APP_KEY, SECRET_KEY, CODE).unwrap();
+    let production_sum =
+        compute_checksum("production-app-key-1", "production-secret-1", CODE).unwrap();
+    assert!(server.requests()[0].contains(&sandbox_sum));
+    assert!(!server.requests()[0].contains(&production_sum));
+    assert!(ran.out.contains(&format!(
+        "Open this URL in a browser and log in:\n{}?client_id={APP_KEY}\n",
+        sandbox_authorize_url()
+    )));
+    let all = ran.all();
+    assert!(!all.contains("production-app-key-1") && !all.contains("production-secret-1"));
+    assert!(
+        !crate::token::keys::key_file_path(&setup.sandbox_token_file(), Environment::Sandbox)
+            .exists(),
+        "keys from the environment were saved"
+    );
+}
+
+#[test]
+fn the_variable_selects_the_sandbox_and_a_bad_one_is_a_usage_error() {
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_ENVIRONMENT", " Sandbox ");
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    let ran = setup.run(&["login", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    for want in [
+        SANDBOX_FIRST_LINE,
+        "Logged in to the SANDBOX as ",
+        sandbox_authorize_url(),
+    ] {
+        assert!(ran.out.contains(want), "{want}: {}", ran.out);
+    }
+
+    for command in ["login", "token-path", "logout"] {
+        let mut bad = Setup::new();
+        bad.env.set("TRADESMART_ENVIRONMENT", "uat");
+        let ran = bad.run(&[command]);
+        assert_eq!(ran.code, EXIT_USAGE, "{command}: {ran:?}");
+        assert!(
+            ran.err
+                .contains("TRADESMART_ENVIRONMENT must be 'production' or 'sandbox'"),
+            "{command}: {}",
+            ran.err
+        );
+        assert_eq!(ran.out, "", "{command}");
+    }
+    let mut other = Setup::new();
+    other.env.set("TRADESMART_ENVIRONMENT", "production");
+    let ran = other.run(&["token-path"]);
+    assert_eq!(ran.code, EXIT_OK);
+    assert_eq!(ran.out.trim(), other.token_file().display().to_string());
+}
+
+#[test]
+fn the_sandbox_flag_conflicts_with_the_production_variable() {
+    for command in ["login", "token-path", "logout"] {
+        let server = TokenServer::start(200, &token_reply(CLIENT));
+        let mut setup = Setup::sandbox_with(&server, &paste_input());
+        setup.env.set("TRADESMART_ENVIRONMENT", "production");
+        let ran = setup.run(&[command, "--sandbox"]);
+        assert_eq!(ran.code, EXIT_USAGE, "{command}: {ran:?}");
+        assert_eq!(
+            ran.err.trim(),
+            "--sandbox conflicts with TRADESMART_ENVIRONMENT=production; remove one",
+            "{command}"
+        );
+        assert_eq!(ran.out, "", "{command}");
+        assert!(server.requests().is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn login_sandbox_refuses_production_file() {
+    for case in ["the default sandbox file", "--token-file copied.json"] {
+        let server = TokenServer::start(200, &token_reply(CLIENT));
+        let mut setup = Setup::sandbox_with(&server, &paste_input());
+        setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+        let (args, path): (Vec<&str>, PathBuf) = if case.starts_with("--") {
+            (
+                vec![
+                    "login",
+                    "--sandbox",
+                    "--no-browser",
+                    "--token-file",
+                    "copied.json",
+                ],
+                setup.env.cwd().join("copied.json"),
+            )
+        } else {
+            (
+                vec!["login", "--sandbox", "--no-browser"],
+                setup.sandbox_token_file(),
+            )
+        };
+        // A copy of the production login: no environment field.
+        setup.save_login(&path, "PRODID1", Environment::Production);
+        let before = text_of(&path);
+
+        let ran = setup.run(&args);
+        assert_eq!(ran.code, EXIT_USAGE, "{case}: {ran:?}");
+        assert_eq!(
+            ran.out,
+            format!("{SANDBOX_FIRST_LINE}\n"),
+            "{case}: stdout is exactly the first line"
+        );
+        assert_eq!(
+            ran.err.trim(),
+            format!(
+                "{} holds a production login; use another --token-file, or remove it with: tradesmart logout \
+                 --token-file {}",
+                path.display(),
+                arg_of(&setup, &path)
+            ),
+            "{case}"
+        );
+        assert!(server.requests().is_empty(), "{case}: a request was sent");
+        assert_eq!(
+            text_of(&path),
+            before,
+            "{case}: the production login was overwritten"
+        );
+        assert!(!ran.all().contains(SAVED_TOKEN), "{case}");
+    }
+}
+
+#[test]
+fn login_production_refuses_a_sandbox_file() {
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::new().with_server(&server).input(&paste_input());
+    setup.env.set("TRADESMART_CLIENT_ID", CLIENT);
+    setup.save_login(&setup.token_file(), "SANDID1", Environment::Sandbox);
+    let before = text_of(&setup.token_file());
+    let ran = setup.run(&["login", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_USAGE, "{ran:?}");
+    assert_eq!(
+        ran.err.trim(),
+        format!(
+            "{} holds a sandbox login; use another --token-file, or remove it with: tradesmart logout --sandbox \
+             --token-file {}",
+            setup.token_file().display(),
+            arg_of(&setup, &setup.token_file())
+        )
+    );
+    assert!(server.requests().is_empty());
+    assert_eq!(text_of(&setup.token_file()), before);
+}
+
+#[test]
+fn login_sandbox_saves_over_a_file_whose_environment_cannot_be_read() {
+    for (name, content) in [
+        ("not JSON", "{nope"),
+        (
+            "unknown environment",
+            r#"{"client_id": "X", "environment": "uat"}"#,
+        ),
+    ] {
+        let server = TokenServer::start(200, &token_reply(CLIENT));
+        let mut setup = Setup::sandbox_with(&server, &paste_input());
+        setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+        let path = setup.sandbox_token_file();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write_private(&path, content);
+        let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+        assert_eq!(ran.code, EXIT_OK, "{name}: {ran:?}");
+        let saved = read_token_file(
+            &path,
+            crate::client::utc_now(),
+            setup.env.platform(),
+            Environment::Sandbox,
+        );
+        assert!(saved.unwrap().is_some(), "{name}: the login was not saved");
+    }
+}
+
+#[test]
+fn logout_sandbox_removes_only_the_sandbox_file() {
+    let setup = Setup::new();
+    setup.save_login(&setup.token_file(), CLIENT, Environment::Production);
+    setup.save_login(&setup.sandbox_token_file(), CLIENT, Environment::Sandbox);
+    let ran = setup.run(&["logout", "--sandbox"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    assert!(
+        ran.out.contains(&format!(
+            "Removed the saved login at {}",
+            setup.sandbox_token_file().display()
+        )),
+        "{}",
+        ran.out
+    );
+    assert!(!setup.sandbox_token_file().exists());
+    assert!(
+        setup.token_file().exists(),
+        "the production login was removed"
+    );
+}
+
+#[test]
+fn production_logout_removes_a_copied_production_login_at_the_sandbox_path() {
+    // The way out the sandbox guide gives for a copied token.json.
+    let setup = Setup::new();
+    setup.save_login(&setup.token_file(), CLIENT, Environment::Production);
+    setup.save_login(&setup.sandbox_token_file(), CLIENT, Environment::Production);
+    let copy = setup.sandbox_token_file();
+    let ran = setup.run(&["logout", "--token-file", copy.to_str().unwrap()]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    assert!(!copy.exists(), "the copy was not removed");
+    assert!(
+        setup.token_file().exists(),
+        "the production login was removed"
+    );
+}
+
+#[test]
+fn logout_refuses_the_other_environments_file_and_removes_nothing() {
+    for (args, held, sandbox_command) in [
+        (
+            vec!["logout", "--sandbox", "--forget-keys"],
+            Environment::Production,
+            true,
+        ),
+        (vec!["logout", "--forget-keys"], Environment::Sandbox, false),
+    ] {
+        let setup = Setup::new();
+        let path = if sandbox_command {
+            setup.sandbox_token_file()
+        } else {
+            setup.token_file()
+        };
+        setup.save_login(&path, CLIENT, held);
+        let keys = crate::token::keys::key_file_path(&path, held);
+        save_keys(&keys, CLIENT, &both(), setup.env.platform()).unwrap();
+        let ran = setup.run(&args);
+        assert_eq!(ran.code, EXIT_FAILED, "{args:?}: {ran:?}");
+        assert_eq!(
+            ran.err.trim(),
+            format!(
+                "{} holds a {held} login; not removed; remove it with: {} --token-file {}",
+                path.display(),
+                crate::environments::logout_command(held),
+                arg_of(&setup, &path)
+            ),
+            "{args:?}"
+        );
+        assert!(path.exists() && keys.exists(), "{args:?} removed a file");
+    }
+}
+
+#[test]
+fn the_sandbox_token_file_hints_name_the_sandbox_variable_and_command() {
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    let path = setup.env.root().join("elsewhere").join("box.json");
+    let ran = setup.run(&[
+        "login",
+        "--sandbox",
+        "--no-browser",
+        "--token-file",
+        path.to_str().unwrap(),
+    ]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    for want in [
+        "set TRADESMART_SANDBOX_TOKEN_FILE in the environment of your scripts:",
+        "Remove the saved login with `tradesmart logout --sandbox --token-file ",
+        "TRADESMART_SANDBOX_TOKEN_FILE=",
+        "Forget them with `tradesmart logout --sandbox --token-file ",
+    ] {
+        assert!(ran.out.contains(want), "{want:?} not in {}", ran.out);
+    }
+    assert!(
+        !ran.out.contains("set TRADESMART_TOKEN_FILE"),
+        "{}",
+        ran.out
+    );
+    assert!(
+        !ran.out.contains("export TRADESMART_TOKEN_FILE"),
+        "{}",
+        ran.out
+    );
+    assert!(
+        path.with_file_name("sandbox-credentials.json").exists(),
+        "the keys are not beside the token file in sandbox-credentials.json"
+    );
+}
+
+#[test]
+fn the_sandbox_failure_hints_name_the_sandbox_command() {
+    // No code received: the paste prompt gets an empty line.
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &format!("{APP_KEY}\n{SECRET_KEY}\n\n"));
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_FAILED, "{ran:?}");
+    assert!(
+        ran.err.contains("run `tradesmart login --sandbox` again."),
+        "{}",
+        ran.err
+    );
+
+    // An unwritable token file: the code is single-use.
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut blocked = Setup::sandbox_with(&server, &format!("{CODE}\n"));
+    for (name, value) in [
+        ("TRADESMART_SANDBOX_CLIENT_ID", CLIENT),
+        ("TRADESMART_SANDBOX_APP_KEY", APP_KEY),
+        ("TRADESMART_SANDBOX_SECRET_KEY", SECRET_KEY),
+    ] {
+        blocked.env.set(name, value);
+    }
+    let file = blocked.env.root().join("blocker");
+    std::fs::write(&file, "x").unwrap();
+    let target = file.join("t.json");
+    let ran = blocked.run(&[
+        "login",
+        "--sandbox",
+        "--no-browser",
+        "--token-file",
+        target.to_str().unwrap(),
+    ]);
+    assert_eq!(ran.code, EXIT_FAILED, "{ran:?}");
+    assert!(
+        ran.err
+            .contains("run `tradesmart login --sandbox` again (the login code is single-use)."),
+        "{}",
+        ran.err
+    );
+}
+
+#[test]
+fn a_sandbox_credentials_link_to_the_production_keys_is_refused() {
+    let setup = Setup::new().input(&paste_input());
+    let dir = setup.sandbox_token_file().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join(KEY_FILE_NAME);
+    save_keys(&target, CLIENT, &both(), setup.env.platform()).unwrap();
+    if !try_symlink(&target, &dir.join("sandbox-credentials.json")) {
+        return cannot_run("the host cannot create symbolic links (Windows without the privilege)");
+    }
+    let before = text_of(&target);
+    let mut setup = setup;
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_USAGE, "{ran:?}");
+    assert!(
+        ran.err.contains("Cannot use the saved keys: "),
+        "{}",
+        ran.err
+    );
+    assert_eq!(
+        text_of(&target),
+        before,
+        "the production keys were changed through the link"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_other_environments_file_with_open_permissions_is_still_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let open = |setup: &Setup, path: &Path, client_id: &str, environment: Environment| {
+        setup.save_login(path, client_id, environment);
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    };
+    // login --sandbox over a world-readable production file: refused, exit 2, nothing sent, file unchanged.
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    let path = setup.env.cwd().join("copied.json");
+    open(&setup, &path, "PRODID1", Environment::Production);
+    let before = text_of(&path);
+    let ran = setup.run(&[
+        "login",
+        "--sandbox",
+        "--no-browser",
+        "--token-file",
+        "copied.json",
+    ]);
+    assert_eq!(ran.code, EXIT_USAGE, "{ran:?}");
+    assert_eq!(
+        ran.err.trim(),
+        format!(
+            "{} holds a production login; use another --token-file, or remove it with: tradesmart logout \
+             --token-file {}",
+            path.display(),
+            arg_of(&setup, &path)
+        )
+    );
+    assert!(server.requests().is_empty());
+    assert_eq!(text_of(&path), before);
+    // logout --sandbox of it: refused, exit 1, the file stays.
+    let out = Setup::new();
+    open(&out, &path, "PRODID1", Environment::Production);
+    let ran = out.run(&[
+        "logout",
+        "--sandbox",
+        "--token-file",
+        path.to_str().unwrap(),
+    ]);
+    assert_eq!(ran.code, EXIT_FAILED, "{ran:?}");
+    assert_eq!(
+        ran.err.trim(),
+        format!(
+            "{} holds a production login; not removed; remove it with: tradesmart logout --token-file {}",
+            path.display(),
+            arg_of(&out, &path)
+        )
+    );
+    assert!(path.exists(), "the production file was removed");
+    // And the other way: a world-readable sandbox file in production.
+    let prod = Setup::new();
+    open(&prod, &prod.token_file(), "SANDID1", Environment::Sandbox);
+    let ran = prod.run(&["logout"]);
+    assert_eq!(ran.code, EXIT_FAILED, "{ran:?}");
+    assert_eq!(
+        ran.err.trim(),
+        format!(
+            "{} holds a sandbox login; not removed; remove it with: tradesmart logout --sandbox --token-file {}",
+            prod.token_file().display(),
+            arg_of(&prod, &prod.token_file())
+        )
+    );
+    assert!(prod.token_file().exists(), "the sandbox file was removed");
+}
+
+// ---- the environment variable's notes, the sandbox prompts and the refusals' removal commands ----
+
+const VARIABLE_NOTE_LINE: &str = "(selected by TRADESMART_ENVIRONMENT=sandbox; unset it, or set it to production, for your live account)";
+
+#[test]
+fn the_refusals_say_to_unset_the_variable_whenever_it_is_set() {
+    // `--sandbox` together with TRADESMART_ENVIRONMENT=sandbox: the removal command is production's, which cannot
+    // run while the variable is set.
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    setup.env.set("TRADESMART_ENVIRONMENT", "sandbox");
+    let path = setup.sandbox_token_file();
+    setup.save_login(&path, "PRODID1", Environment::Production);
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_USAGE, "{ran:?}");
+    assert_eq!(
+        ran.err.trim(),
+        format!(
+            "{} holds a production login; use another --token-file, or remove it with: tradesmart logout \
+             --token-file {} (unset TRADESMART_ENVIRONMENT first)",
+            path.display(),
+            arg_of(&setup, &path)
+        )
+    );
+    assert!(server.requests().is_empty());
+
+    // TRADESMART_ENVIRONMENT=production and a sandbox file: logout refuses with the suffix.
+    let mut setup = Setup::new();
+    setup.env.set("TRADESMART_ENVIRONMENT", "production");
+    setup.save_login(&setup.token_file(), CLIENT, Environment::Sandbox);
+    let ran = setup.run(&["logout"]);
+    assert_eq!(ran.code, EXIT_FAILED, "{ran:?}");
+    assert_eq!(
+        ran.err.trim(),
+        format!(
+            "{} holds a sandbox login; not removed; remove it with: tradesmart logout --sandbox --token-file {} \
+             (unset TRADESMART_ENVIRONMENT first)",
+            setup.token_file().display(),
+            arg_of(&setup, &setup.token_file())
+        )
+    );
+    assert!(setup.token_file().exists());
+}
+
+#[test]
+fn the_powershell_mark_follows_a_removal_command_quoted_for_powershell_only() {
+    let mut setup = Setup::new();
+    setup.env.set_platform(Platform::Windows);
+    let path = setup.env.root().join("$box.json");
+    setup.save_login(&path, CLIENT, Environment::Sandbox);
+    let ran = setup.run(&["logout", "--token-file", path.to_str().unwrap()]);
+    assert_eq!(ran.code, EXIT_FAILED, "{ran:?}");
+    let (arg, powershell_only) = command_arg(&path.display().to_string(), Platform::Windows);
+    assert!(powershell_only);
+    assert_eq!(
+        ran.err.trim(),
+        format!(
+            "{} holds a sandbox login; not removed; remove it with: tradesmart logout --sandbox --token-file {arg} \
+             (PowerShell)",
+            path.display()
+        )
+    );
+}
+
+#[test]
+fn the_forget_hints_carry_the_powershell_mark() {
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    setup.env.set_platform(Platform::Windows);
+    let path = setup.env.root().join("$box.json");
+    let ran = setup.run(&[
+        "login",
+        "--sandbox",
+        "--no-browser",
+        "--token-file",
+        path.to_str().unwrap(),
+    ]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    let (arg, _) = command_arg(&path.display().to_string(), Platform::Windows);
+    for want in [
+        format!(
+            "Remove the saved login with `tradesmart logout --sandbox --token-file {arg}` (PowerShell)."
+        ),
+        format!(
+            "Forget them with `tradesmart logout --sandbox --token-file {arg} --forget-keys --client-id SYNTH01` \
+             (PowerShell)."
+        ),
+        "Saved to ".to_owned()
+            + &path.display().to_string()
+            + ". For TradeSmart::from_env() to use this file when the config sets environment sandbox or \
+               TRADESMART_ENVIRONMENT=sandbox, set TRADESMART_SANDBOX_TOKEN_FILE",
+    ] {
+        assert!(ran.out.contains(&want), "{want:?} not in {}", ran.out);
+    }
+}
+
+#[test]
+fn the_variable_note_follows_the_sandbox_first_line_of_login() {
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    setup.env.set("TRADESMART_ENVIRONMENT", "sandbox");
+    let ran = setup.run(&["login", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    let mut lines = ran.out.lines();
+    assert_eq!(lines.next(), Some(SANDBOX_FIRST_LINE), "{}", ran.out);
+    assert_eq!(lines.next(), Some(VARIABLE_NOTE_LINE), "{}", ran.out);
+
+    // `--sandbox` chose the sandbox (the variable too): no note.
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    setup.env.set("TRADESMART_ENVIRONMENT", "sandbox");
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    assert!(!ran.all().contains(VARIABLE_NOTE_LINE), "{ran:?}");
+}
+
+#[test]
+fn logout_and_token_path_print_the_variable_note_first_on_stderr() {
+    for command in ["logout", "token-path"] {
+        let mut setup = Setup::new();
+        setup.env.set("TRADESMART_ENVIRONMENT", "sandbox");
+        let ran = setup.run(&[command]);
+        assert_eq!(ran.code, EXIT_OK, "{command}: {ran:?}");
+        assert_eq!(
+            ran.err.lines().next(),
+            Some(VARIABLE_NOTE_LINE),
+            "{command}: {ran:?}"
+        );
+        assert!(!ran.out.contains(VARIABLE_NOTE_LINE), "{command}");
+        if command == "token-path" {
+            assert_eq!(
+                ran.out.trim(),
+                setup.sandbox_token_file().display().to_string()
+            );
+        }
+        // Production, or the sandbox by `--sandbox`: no note.
+        let setup = Setup::new();
+        let ran = setup.run(&[command, "--sandbox"]);
+        assert!(
+            !ran.all().contains(VARIABLE_NOTE_LINE),
+            "{command}: {ran:?}"
+        );
+    }
+}
+
+#[test]
+fn a_sandbox_login_names_each_ignored_production_variable_before_its_prompt() {
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let input = format!("{CLIENT}\n{APP_KEY}\n{SECRET_KEY}\n{CODE}\n");
+    let mut setup = Setup::sandbox_with(&server, &input);
+    // A terminal whose echo turns off: no echo warning between a line and its key prompt.
+    setup.terminal = Some(Arc::new(AtomicUsize::new(0)));
+    setup.env.set("TRADESMART_CLIENT_ID", "PRODONLY1");
+    setup
+        .env
+        .set("TRADESMART_APP_KEY", "synthetic-production-app-key");
+    setup
+        .env
+        .set("TRADESMART_SECRET_KEY", "synthetic-production-secret");
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    for want in [
+        "Sandbox client id: ",
+        "Sandbox app key: ",
+        "Sandbox secret key: ",
+    ] {
+        assert!(ran.out.contains(want), "{want:?} not in {}", ran.out);
+    }
+    for want in [
+        "TRADESMART_CLIENT_ID is ignored in the sandbox; set TRADESMART_SANDBOX_CLIENT_ID",
+        "TRADESMART_APP_KEY is ignored in the sandbox; set TRADESMART_SANDBOX_APP_KEY",
+        "TRADESMART_SECRET_KEY is ignored in the sandbox; set TRADESMART_SANDBOX_SECRET_KEY",
+    ] {
+        assert!(ran.err.contains(want), "{want:?} not in {}", ran.err);
+    }
+    // In the order written: each line right before its own prompt (the client id's after the first-login hint's
+    // line, as that hint belongs to the client id prompt).
+    for want in [
+        format!(
+            "TRADESMART_CLIENT_ID is ignored in the sandbox; set TRADESMART_SANDBOX_CLIENT_ID\n\
+             {SANDBOX_ACCESS_HINT}\nSandbox client id: "
+        ),
+        "TRADESMART_APP_KEY is ignored in the sandbox; set TRADESMART_SANDBOX_APP_KEY\nSandbox app key: ".to_owned(),
+        "TRADESMART_SECRET_KEY is ignored in the sandbox; set TRADESMART_SANDBOX_SECRET_KEY\nSandbox secret key: "
+            .to_owned(),
+    ] {
+        assert!(ran.both.contains(&want), "{want:?} not in {}", ran.both);
+    }
+    assert_eq!(
+        ran.both.matches("is ignored in the sandbox").count(),
+        3,
+        "{}",
+        ran.both
+    );
+    // Never a production value, and the login used the typed ones.
+    assert!(!ran.all().contains("PRODONLY1"));
+    assert!(!ran.all().contains("synthetic-production"));
+
+    // The keys saved for the sandbox client: not asked, so no line for the keys (the client id is still asked).
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &format!("{CLIENT}\n{CODE}\n"));
+    setup.env.set("TRADESMART_CLIENT_ID", "PRODONLY1");
+    setup
+        .env
+        .set("TRADESMART_APP_KEY", "synthetic-production-app-key");
+    let keys = crate::token::keys::key_file_path(&setup.sandbox_token_file(), Environment::Sandbox);
+    std::fs::create_dir_all(keys.parent().unwrap()).unwrap();
+    save_keys(&keys, CLIENT, &both(), setup.env.platform()).unwrap();
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    assert!(
+        ran.err
+            .contains("TRADESMART_CLIENT_ID is ignored in the sandbox"),
+        "{}",
+        ran.err
+    );
+    assert!(
+        !ran.err.contains("TRADESMART_APP_KEY is ignored"),
+        "{}",
+        ran.err
+    );
+    assert!(!ran.out.contains("Sandbox app key: "), "{}", ran.out);
+
+    // Production prompts stay as they were, and the sandbox twins set: no line at all.
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let mut setup = Setup::sandbox_with(&server, &paste_input());
+    setup.env.set("TRADESMART_CLIENT_ID", "PRODONLY1");
+    setup.env.set("TRADESMART_SANDBOX_CLIENT_ID", CLIENT);
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    assert!(
+        !ran.err.contains("is ignored in the sandbox"),
+        "{}",
+        ran.err
+    );
+}
+
+#[test]
+fn a_sandbox_login_names_no_production_variable_for_a_value_it_does_not_ask_for() {
+    let client_line = "TRADESMART_CLIENT_ID is ignored in the sandbox";
+    let app_line = "TRADESMART_APP_KEY is ignored in the sandbox";
+    let secret_line = "TRADESMART_SECRET_KEY is ignored in the sandbox; set TRADESMART_SANDBOX_SECRET_KEY\n\
+                       Sandbox secret key: ";
+    // Each case: the extra variables, the arguments after `login --sandbox --no-browser`, the input, the line that
+    // must not appear, and the prompt that must not appear either (the value came from elsewhere).
+    type Case<'a> = (
+        &'a [(&'a str, &'a str)],
+        &'a [&'a str],
+        String,
+        &'a str,
+        &'a str,
+    );
+    let cases: [Case<'_>; 3] = [
+        // `--client-id` gives the client id: no client id line (the keys are still asked).
+        (
+            &[("TRADESMART_CLIENT_ID", "PRODONLY1")],
+            &["--client-id", CLIENT],
+            paste_input(),
+            client_line,
+            "Sandbox client id: ",
+        ),
+        // The sandbox App Key variable gives the App Key: no App Key line.
+        (
+            &[
+                ("TRADESMART_SANDBOX_CLIENT_ID", CLIENT),
+                ("TRADESMART_APP_KEY", "synthetic-production-app-key"),
+                ("TRADESMART_SANDBOX_APP_KEY", APP_KEY),
+                ("TRADESMART_SECRET_KEY", "synthetic-production-secret"),
+            ],
+            &[],
+            format!("{SECRET_KEY}\n{CODE}\n"),
+            app_line,
+            "Sandbox app key: ",
+        ),
+        // `--app-key` gives the App Key: no App Key line.
+        (
+            &[
+                ("TRADESMART_SANDBOX_CLIENT_ID", CLIENT),
+                ("TRADESMART_APP_KEY", "synthetic-production-app-key"),
+                ("TRADESMART_SECRET_KEY", "synthetic-production-secret"),
+            ],
+            &["--app-key", APP_KEY],
+            format!("{SECRET_KEY}\n{CODE}\n"),
+            app_line,
+            "Sandbox app key: ",
+        ),
+    ];
+    for (vars, args, input, line, prompt) in cases {
+        let server = TokenServer::start(200, &token_reply(CLIENT));
+        let mut setup = Setup::sandbox_with(&server, &input);
+        setup.terminal = Some(Arc::new(AtomicUsize::new(0)));
+        for (name, value) in vars {
+            setup.env.set(name, value);
+        }
+        let mut all_args = vec!["login", "--sandbox", "--no-browser"];
+        all_args.extend_from_slice(args);
+        let ran = setup.run(&all_args);
+        assert_eq!(ran.code, EXIT_OK, "{args:?}: {ran:?}");
+        assert!(!ran.both.contains(line), "{args:?}: {}", ran.both);
+        assert!(!ran.both.contains(prompt), "{args:?}: {}", ran.both);
+        // The Secret key is still asked in each case; its line only where its production variable is set.
+        let secret_set = vars
+            .iter()
+            .any(|(name, _)| *name == "TRADESMART_SECRET_KEY");
+        assert_eq!(
+            ran.both.contains(secret_line),
+            secret_set,
+            "{args:?}: {}",
+            ran.both
+        );
+        assert!(!ran.all().contains("PRODONLY1"));
+        assert!(!ran.all().contains("synthetic-production"));
+    }
+
+    // Blank production variables count as not set: every value is asked, and no line at all.
+    let server = TokenServer::start(200, &token_reply(CLIENT));
+    let input = format!("{CLIENT}\n{APP_KEY}\n{SECRET_KEY}\n{CODE}\n");
+    let mut setup = Setup::sandbox_with(&server, &input);
+    for name in [
+        "TRADESMART_CLIENT_ID",
+        "TRADESMART_APP_KEY",
+        "TRADESMART_SECRET_KEY",
+    ] {
+        setup.env.set(name, "  ");
+    }
+    let ran = setup.run(&["login", "--sandbox", "--no-browser"]);
+    assert_eq!(ran.code, EXIT_OK, "{ran:?}");
+    for prompt in [
+        "Sandbox client id: ",
+        "Sandbox app key: ",
+        "Sandbox secret key: ",
+    ] {
+        assert!(ran.out.contains(prompt), "{prompt:?} not in {}", ran.out);
+    }
+    assert!(
+        !ran.both.contains("is ignored in the sandbox"),
+        "{}",
+        ran.both
+    );
+}
+
+#[test]
+fn the_sandbox_token_path_messages_name_the_sandbox_variable() {
+    for (value, unset_home) in [("~/box.json", true), ("a\0b.json", false)] {
+        let mut setup = Setup::new();
+        if unset_home {
+            setup.env.remove("HOME");
+        }
+        setup.env.set("TRADESMART_SANDBOX_TOKEN_FILE", value);
+        let ran = setup.run(&["token-path", "--sandbox"]);
+        assert_ne!(ran.code, EXIT_OK, "{ran:?}");
+        assert!(
+            ran.err.contains("TRADESMART_SANDBOX_TOKEN_FILE"),
+            "{value:?}: {}",
+            ran.err
+        );
+        assert!(!ran.err.contains("TRADESMART_TOKEN_FILE"), "{}", ran.err);
     }
 }

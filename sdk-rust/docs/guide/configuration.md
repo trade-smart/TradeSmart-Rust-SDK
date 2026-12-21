@@ -45,6 +45,21 @@ an async task works but holds that task's worker for the length of the read.
 | `TRADESMART_ACCESS_TOKEN` | The day's token; used only together with a client id. |
 | `TRADESMART_APP_KEY`, `TRADESMART_SECRET_KEY` | The keys, for `login_url()` and `generate_session`. |
 | `TRADESMART_TOKEN_FILE` | The saved login's path, when it is not in the default place. |
+| `TRADESMART_ENVIRONMENT` | `production` or `sandbox` (spaces and ASCII letter case ignored); chooses the environment when the config does not set one. Read by `from_env`, `from_env_with`, the stream's `from_env` and the login command only. |
+| `TRADESMART_SANDBOX_CLIENT_ID`, `_ACCESS_TOKEN`, `_APP_KEY`, `_SECRET_KEY`, `_TOKEN_FILE` | The same five as above, read instead in the sandbox. |
+
+In the sandbox (`ClientConfig::environment` set to `Some(Environment::Sandbox)`, or `TRADESMART_ENVIRONMENT=sandbox`) `from_env` reads the `TRADESMART_SANDBOX_` variants instead (`TRADESMART_SANDBOX_CLIENT_ID`, `TRADESMART_SANDBOX_ACCESS_TOKEN`, `TRADESMART_SANDBOX_APP_KEY`, `TRADESMART_SANDBOX_SECRET_KEY`, `TRADESMART_SANDBOX_TOKEN_FILE`) and the saved sandbox login `sandbox-token.json`; neither environment reads the other's. A value other than `production` or `sandbox` in `TRADESMART_ENVIRONMENT`, or one that contradicts the config, is an `Error::Configuration`. See [The sandbox](sandbox.md).
+
+To take the environment from a text of your own (a setting of your program), parse it:
+`let environment: Environment = text.parse()?;` accepts exactly `production` or `sandbox`, the rule of
+`ClientConfig::from_map`, and anything else is `Error::Configuration` (`environment must be 'production' or 'sandbox'`).
+
+A sandbox client's `config()` holds the sandbox addresses, and reusing it keeps them even if you change its
+`environment` to production (or clear it), so build a production client from `ClientConfig::default()`, never from a
+sandbox client's `config()`. A production client or stream with an address on the sandbox host logs one WARNING per
+address with the target `tradesmart`: `environment 'production' uses the sandbox host in base_url; for the sandbox set
+environment sandbox; for production build the client from a default config, not from a sandbox client's config` (or
+`ws_url`, `authorize_url`).
 
 The order of preference is: the variables, then the saved login of that client id while it has not expired. Without a
 usable token and without an app key, `from_env` fails with `Error::Authentication` (the saved login has expired) or
@@ -59,9 +74,11 @@ fails with `Error::Configuration` naming it. `HTTPS_PROXY` and `NO_PROXY` are ho
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `base_url` | TradeSmart's production REST address | REST base (`http://` or `https://`; a trailing `/` is stripped) |
-| `ws_url` | TradeSmart's production WebSocket address | Stream address (`ws://` or `wss://`) |
-| `authorize_url`, `script_master_base_url` | production | Login page and script-master addresses |
+| `base_url` | TradeSmart's production REST address | REST base (`http://` or `https://`; a trailing `/` is stripped); in the sandbox `SANDBOX_BASE_URL` (use `environment`, never hand-set the sandbox addresses: [The sandbox](sandbox.md)) |
+| `ws_url` | TradeSmart's production WebSocket address | Stream address (`ws://` or `wss://`); in the sandbox `SANDBOX_WS_URL` (use `environment`, never hand-set the sandbox addresses) |
+| `authorize_url` | production | Login page address; in the sandbox `SANDBOX_AUTHORIZE_URL` (use `environment`, never hand-set the sandbox addresses) |
+| `script_master_base_url` | production | Script-master address; the sandbox keeps this one (use `environment`, never hand-set the sandbox addresses) |
+| `environment` | not set (production) | `Some(Environment::Production)` or `Some(Environment::Sandbox)`; not set means `TRADESMART_ENVIRONMENT` in `from_env`, else production ([The sandbox](sandbox.md)) |
 | `connect_timeout` | 5 s | TCP and TLS connect |
 | `read_timeout` | 10 s | Headers and body of one attempt |
 | `max_retries` | 2 | Retries of a **read** after a transient failure; orders are never retried |
@@ -71,7 +88,7 @@ fails with `Error::Configuration` naming it. `HTTPS_PROXY` and `NO_PROXY` are ho
 | `order_rate_limit_per_second` | 10 | 1 to 30; above 10 needs `algo_id` |
 | `order_rate_limit_per_minute` | 600 | 1 to 600 |
 | `algo_id` | none | The exchange-approved algo id sent with orders |
-| `user_agent` | `tradesmart-rust/2.3.0` | Printable ASCII; the SDK token is always sent as well |
+| `user_agent` | `tradesmart-rust/2.4.0` | Printable ASCII; the SDK token is always sent as well |
 | `log_payloads` | false | Whether payloads are logged (redacted) |
 | `check_token_expiry` | true | Refuse a token known to be expired before sending |
 | `heartbeat_interval`, `ws_auth_timeout` | 30 s, 10 s | Stream heartbeat and authentication time-out |
@@ -86,9 +103,10 @@ fails with `Error::Configuration` naming it. `HTTPS_PROXY` and `NO_PROXY` are ho
 
 ## Rate limits, retries and connections
 
-The client enforces TradeSmart's limits for you, per client: orders 10 a second and 600 a minute (counting
+The SDK enforces these limits for you, per client: orders 10 a second and 600 a minute (counting
 `place_order`, `modify_order`, `cancel_order`, `exit_order`, and each slice of a sliced order; GTT, OCO and iceberg
-calls are not counted), the option chain 5 a second and 60 a minute, quotes and intraday candles 100 a second and 1000 a minute each. With
+calls are not counted), the option chain 5 a second and 60 a minute, quotes 100 a second
+and 1000 a minute, and intraday candles 100 a second and 500 a minute (TradeSmart documents 1000). With
 `RateLimitMode::Wait` a call that would exceed a window sleeps (an order call at most `order_rate_limit_max_wait`, then
 `Error::RateLimit`); with `Raise` it fails at once and sends nothing, which a strategy that would rather skip than queue
 prefers (see [Latency](latency.md)). Two clients (two accounts) have separate windows.

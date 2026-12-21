@@ -25,7 +25,12 @@ pub use client::{
     PlaceOcoParams, PlaceOrderParams, PlaceSlicedOrderParams, SlicedOrderResult,
 };
 mod config;
-pub use config::{ClientConfig, ConfigValue, RateLimitMode};
+pub use config::{
+    ClientConfig, ConfigValue, RateLimitMode, SANDBOX_AUTHORIZE_URL, SANDBOX_BASE_URL,
+    SANDBOX_SCRIPT_MASTER_BASE_URL, SANDBOX_WS_URL,
+};
+mod environments;
+pub use environments::Environment;
 mod core;
 pub use core::rejection::{RejectionKind, rejection_kind};
 mod env;
@@ -50,6 +55,7 @@ pub use raw::{NumberText, RawObject, RawValue};
 mod round;
 pub use round::{InvalidInput, round_to_tick};
 mod secret;
+mod shell;
 pub use secret::Secret;
 mod stream;
 pub use stream::*;
@@ -92,5 +98,7 @@ pub mod __bench;
 mod alloc_budget_tests;
 #[cfg(test)]
 mod conformance;
+#[cfg(test)]
+mod environments_tests;
 #[cfg(test)]
 mod testsupport;

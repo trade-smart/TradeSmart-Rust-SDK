@@ -16,8 +16,9 @@ use crate::auth::{is_sendable_token, next_expiry};
 use crate::core::fields::py_strip;
 use crate::core::json::parse_json;
 use crate::env::Platform;
+use crate::environments::{Environment, describe, fold_ascii, login_command, parse_exact};
 use crate::error::Error;
-use crate::raw::RawValue;
+use crate::raw::{RawObject, RawValue};
 use crate::secret::Secret;
 use crate::time_input::IST;
 use crate::token::StoredLogin;
@@ -62,11 +63,46 @@ const CANNOT_BE_READ: &str = "cannot be read";
 /// # Errors
 ///
 /// `Error::Configuration` naming the file and the problem, never its contents.
+#[cfg_attr(
+    not(any(test, tradesmart_livedriver)),
+    allow(
+        dead_code,
+        reason = "the library reads through `read_login`; the tests and the live-order driver's tap read here"
+    )
+)]
 pub(crate) fn read_token_file(
     path: &Path,
     now: DateTime<Utc>,
     platform: Platform,
+    environment: Environment,
 ) -> Result<Option<StoredLogin>, Error> {
+    read_login(path, now, platform, environment).map_err(|refusal| refusal.error)
+}
+
+/// Why a token file cannot be used: the error, and whether the file holds the other environment's login (its
+/// message already names the login command of the reader's environment, so a caller adds no second login hint,
+/// contract §6.8).
+pub(crate) struct ReadRefusal {
+    pub(crate) error: Error,
+    pub(crate) other_environment: bool,
+}
+
+impl From<Error> for ReadRefusal {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            other_environment: false,
+        }
+    }
+}
+
+/// [`read_token_file`], telling the other environment's login apart.
+pub(crate) fn read_login(
+    path: &Path,
+    now: DateTime<Utc>,
+    platform: Platform,
+    environment: Environment,
+) -> Result<Option<StoredLogin>, ReadRefusal> {
     let refuse = |problem: &str| {
         Error::configuration(&format!("the saved login at {} {problem}", path.display()))
     };
@@ -75,8 +111,23 @@ pub(crate) fn read_token_file(
     };
     let tree = parse_json(&data).map_err(|_| refuse("is not valid JSON"))?;
     let RawValue::Object(object) = &tree else {
-        return Err(refuse("is not a JSON object"));
+        return Err(refuse("is not a JSON object").into());
     };
+    // The file's environment is checked first (before the other fields, timestamps and expiry), so a login of the
+    // other environment is named as such and its content is never judged or shown.
+    let Some(held) = file_environment(object) else {
+        return Err(refuse("has an invalid 'environment'").into());
+    };
+    if held != environment {
+        return Err(ReadRefusal {
+            error: refuse(&format!(
+                "is for {}; log in with: {}",
+                describe(held),
+                login_command(environment)
+            )),
+            other_environment: true,
+        });
+    }
     let field = |key: &str| match object.get(key) {
         Some(RawValue::String(text)) if !py_strip(text).is_empty() => Ok(py_strip(text)),
         _ => Err(refuse(&format!("has no usable '{key}'"))),
@@ -91,7 +142,8 @@ pub(crate) fn read_token_file(
         // Otherwise the 06:00 IST cap below, anchored on issued_at, would not bound anything.
         return Err(refuse(
             "has an 'issued_at' in the future (check this computer's clock); log in again",
-        ));
+        )
+        .into());
     }
     let mut expires_at = timestamp("expires_at")?.with_timezone(&IST);
     if let Some(limit) = next_expiry(&issued_at) {
@@ -102,7 +154,8 @@ pub(crate) fn read_token_file(
         return Err(refuse(
             "has an 'access_token' with characters that cannot be sent (only printable ASCII is allowed); \
              log in again",
-        ));
+        )
+        .into());
     }
     let access_token = Secret::new(token);
     let client_id = field("client_id")?.to_owned();
@@ -112,6 +165,55 @@ pub(crate) fn read_token_file(
         issued_at,
         expires_at,
     }))
+}
+
+/// The `environment` field of a parsed token file: absent is production; a string is stripped and its ASCII letter case
+/// ignored; anything else (another word, a non-string, `null`) is not readable (`None`).
+pub(crate) fn file_environment(object: &RawObject) -> Option<Environment> {
+    match object.get("environment") {
+        None => Some(Environment::Production),
+        Some(RawValue::String(text)) => parse_exact(&fold_ascii(py_strip(text))),
+        Some(_) => None,
+    }
+}
+
+/// The environment the token file at `path` holds a login of; `None` when the file is absent or unreadable, is not a
+/// JSON object, or has an environment that cannot be read (nothing is judged then).
+///
+/// Unlike [`read_token_file`] it applies no owner or mode check: whatever its permissions, a file that holds the other
+/// environment's login must not be replaced or removed (the check protects the content of a login being used, not a
+/// file about to be judged). The read is bounded and never waits on a FIFO.
+#[cfg_attr(
+    not(any(test, feature = "cli")),
+    allow(
+        dead_code,
+        reason = "only the login command (feature `cli`) judges a file before writing or removing it"
+    )
+)]
+pub(crate) fn token_file_environment(path: &Path) -> Option<Environment> {
+    let info = fs::metadata(path).ok()?;
+    if !info.is_file() || info.len() > MAX_PRIVATE_FILE_BYTES {
+        return None;
+    }
+    let file = open_for_read(path).ok()?;
+    let opened = file.metadata().ok()?;
+    if !opened.is_file() || opened.len() > MAX_PRIVATE_FILE_BYTES {
+        return None;
+    }
+    // The buffer may hold a token: reserved up front (as in `read_private_file`) so a resize leaves no copy behind.
+    let mut data = Zeroizing::new(Vec::with_capacity(
+        usize::try_from(opened.len().min(MAX_PRIVATE_FILE_BYTES)).unwrap_or(0) + 1,
+    ));
+    file.take(MAX_PRIVATE_FILE_BYTES + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    if u64::try_from(data.len()).unwrap_or(u64::MAX) > MAX_PRIVATE_FILE_BYTES {
+        return None;
+    }
+    match parse_json(&data).ok()? {
+        RawValue::Object(object) => file_environment(&object),
+        _ => None,
+    }
 }
 
 /// The UTF-8 content of a private file; `Ok(None)` when the file or its folder does not exist. An entry that is
@@ -209,8 +311,9 @@ pub(crate) fn write_token_file(
     path: &Path,
     login: &StoredLogin,
     _platform: Platform,
+    environment: Environment,
 ) -> Result<(), Error> {
-    let payload = encode_token_file(login);
+    let payload = encode_token_file(login, environment);
     write_private_file(path, payload.as_bytes(), None).map_err(|e| {
         Error::tradesmart(&format!("cannot save the login at {}: {e}", path.display()))
     })
@@ -227,10 +330,16 @@ pub(crate) fn write_token_file(
         reason = "only the login command (feature `cli`) writes the saved login"
     )
 )]
-pub(crate) fn encode_token_file(login: &StoredLogin) -> Zeroizing<String> {
+pub(crate) fn encode_token_file(
+    login: &StoredLogin,
+    environment: Environment,
+) -> Zeroizing<String> {
     let issued_at = token_time_text(&login.issued_at);
     let expires_at = token_time_text(&login.expires_at);
-    let mut out = Zeroizing::new(String::with_capacity(token_file_capacity(login)));
+    let mut out = Zeroizing::new(String::with_capacity(token_file_capacity(
+        login,
+        environment,
+    )));
     out.push('{');
     for (i, (key, value)) in [
         ("client_id", login.client_id.as_str()),
@@ -248,6 +357,13 @@ pub(crate) fn encode_token_file(login: &StoredLogin) -> Zeroizing<String> {
         out.push_str(": ");
         push_ascii_json_string(&mut out, value);
     }
+    if environment == Environment::Sandbox {
+        // A sandbox login names itself, last; a production login has no environment field (today's form).
+        out.push_str(", ");
+        push_ascii_json_string(&mut out, "environment");
+        out.push_str(": ");
+        push_ascii_json_string(&mut out, environment.as_str());
+    }
     out.push('}');
     out
 }
@@ -263,6 +379,9 @@ pub(crate) fn encode_token_file(login: &StoredLogin) -> Zeroizing<String> {
 )]
 const TOKEN_FILE_FIXED: usize = 2 + 48 + 8 + 6 + 8;
 
+/// The bytes the sandbox's member adds: `, "environment": "sandbox"`.
+const SANDBOX_MEMBER: usize = 2 + 13 + 2 + 9;
+
 /// An upper bound of the token file's size: the fixed part and at most 6 bytes per byte of a value (`\u0001` for a
 /// control character; a 2- or 4-byte character escapes to at most 3 bytes per byte, a 3-byte one to 2).
 #[cfg_attr(
@@ -272,14 +391,18 @@ const TOKEN_FILE_FIXED: usize = 2 + 48 + 8 + 6 + 8;
         reason = "only the login command (feature `cli`) writes the saved login"
     )
 )]
-fn token_file_capacity(login: &StoredLogin) -> usize {
+fn token_file_capacity(login: &StoredLogin, environment: Environment) -> usize {
+    let fixed = match environment {
+        Environment::Sandbox => TOKEN_FILE_FIXED + SANDBOX_MEMBER,
+        _ => TOKEN_FILE_FIXED,
+    };
     let values = [
         login.client_id.len(),
         login.access_token.expose().len(),
         token_time_text(&login.issued_at).len(),
         token_time_text(&login.expires_at).len(),
     ];
-    values.iter().fold(TOKEN_FILE_FIXED, |total, len| {
+    values.iter().fold(fixed, |total, len| {
         total.saturating_add(len.saturating_mul(6))
     })
 }
@@ -674,7 +797,7 @@ mod tests {
             .unwrap()
             .with_timezone(&IST);
         let l = login(token, issued);
-        write_token_file(path, &l, host()).unwrap();
+        write_token_file(path, &l, host(), Environment::Production).unwrap();
         l
     }
 
@@ -728,7 +851,10 @@ mod tests {
             dir.path().join("token.json"),
             dir.path().join("no").join("such").join("token.json"),
         ] {
-            assert_eq!(read_token_file(&path, utc_now(), host()).unwrap(), None);
+            assert_eq!(
+                read_token_file(&path, utc_now(), host(), Environment::Production).unwrap(),
+                None
+            );
         }
     }
 
@@ -740,12 +866,17 @@ mod tests {
         let path = dir.path().join("token.json");
         save_login(&path, TOKEN);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let err = refused(read_token_file(&path, utc_now(), Platform::Posix));
+        let err = refused(read_token_file(
+            &path,
+            utc_now(),
+            Platform::Posix,
+            Environment::Production,
+        ));
         assert!(err.to_string().contains("unsafe permissions"), "{err}");
         assert!(err.to_string().contains("chmod 600"), "{err}");
         // Under Windows rules the mode bits are not checked.
         assert!(
-            read_token_file(&path, utc_now(), Platform::Windows)
+            read_token_file(&path, utc_now(), Platform::Windows, Environment::Production)
                 .unwrap()
                 .is_some()
         );
@@ -764,7 +895,12 @@ mod tests {
         let path = dir.path().join("token.json");
         save_login(&path, TOKEN);
         chown(&path, Some(4242), None).unwrap();
-        let err = refused(read_token_file(&path, utc_now(), Platform::Posix));
+        let err = refused(read_token_file(
+            &path,
+            utc_now(),
+            Platform::Posix,
+            Environment::Production,
+        ));
         assert!(
             err.to_string().contains("is owned by another user"),
             "{err}"
@@ -781,10 +917,93 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
-        let err = refused(read_token_file(&path, utc_now(), Platform::Posix));
+        let err = refused(read_token_file(
+            &path,
+            utc_now(),
+            Platform::Posix,
+            Environment::Production,
+        ));
         assert!(
             err.to_string().contains("is empty or not a regular file"),
             "{err}"
+        );
+    }
+
+    /// The judge of a file about to be replaced or removed never waits on a FIFO and reads nothing it cannot bound: a
+    /// FIFO, a folder and a file over the size cap are "not judged" (`None`), and the login command refuses nothing.
+    #[cfg(unix)]
+    #[test]
+    fn the_environment_judge_skips_a_fifo_a_folder_and_a_file_over_the_cap() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let dir = tempfile::tempdir().unwrap();
+        let production = Environment::Production;
+
+        // The control: a small sandbox file is judged, so the `None`s below are the safeguards' doing.
+        let judged = dir.path().join("judged.json");
+        write_raw(&judged, br#"{"environment": "sandbox"}"#);
+        assert_eq!(token_file_environment(&judged), Some(Environment::Sandbox));
+
+        // A FIFO: the by-path metadata pre-check (not a regular file) stops it before any open, so it returns at
+        // once; the non-blocking open behind it is a second guard. A hang is released by opening a writer, then
+        // fails the test.
+        let fifo = dir.path().join("fifo.json");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let (sender, receiver) = mpsc::channel();
+        let probe = fifo.clone();
+        let worker = std::thread::spawn(move || {
+            let judged = token_file_environment(&probe);
+            let refusal = crate::environments::refuse_save(
+                &probe,
+                Environment::Production,
+                Platform::Posix,
+                false,
+            );
+            let _ = sender.send((judged, refusal));
+        });
+        match receiver.recv_timeout(Duration::from_secs(5)) {
+            Ok(answer) => {
+                worker.join().unwrap();
+                assert_eq!(answer, (None, None));
+            }
+            Err(_) => {
+                // The escape: a writer lets a blocked reader finish, so the thread ends.
+                let _ = std::fs::OpenOptions::new().write(true).open(&fifo);
+                let _ = worker.join();
+                panic!("the judge waited on a FIFO");
+            }
+        }
+
+        // A folder at the path.
+        let folder = dir.path().join("folder.json");
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(token_file_environment(&folder), None);
+        assert_eq!(
+            crate::environments::refuse_save(&folder, production, Platform::Posix, false),
+            None
+        );
+
+        // A file over the cap that would otherwise be judged (a sandbox login padded past the limit).
+        let big = dir.path().join("big.json");
+        let padding = "x".repeat(usize::try_from(MAX_PRIVATE_FILE_BYTES).unwrap());
+        write_raw(
+            &big,
+            format!(r#"{{"environment": "sandbox", "pad": "{padding}"}}"#).as_bytes(),
+        );
+        assert!(std::fs::metadata(&big).unwrap().len() > MAX_PRIVATE_FILE_BYTES);
+        assert_eq!(token_file_environment(&big), None);
+        assert_eq!(
+            crate::environments::refuse_save(&big, production, Platform::Posix, false),
+            None
+        );
+        assert_eq!(
+            crate::environments::refuse_logout(&big, production, Platform::Posix, false),
+            None
         );
     }
 
@@ -797,14 +1016,20 @@ mod tests {
             &serde_json::json!({"client_id": format!(" {CLIENT}\n"), "access_token": format!("{TOKEN}\r\n"),
                 "issued_at": now_text(), "expires_at": "2099-01-01T06:00:00+05:30"}),
         );
-        let got = read_token_file(&path, utc_now(), host()).unwrap().unwrap();
+        let got = read_token_file(&path, utc_now(), host(), Environment::Production)
+            .unwrap()
+            .unwrap();
         assert_eq!(got.access_token.expose(), TOKEN);
         assert_eq!(got.client_id, CLIENT);
         // A file ending in a line break (CR LF) reads the same.
         let mut text = std::fs::read(&path).unwrap();
         text.extend_from_slice(b"\r\n");
         write_raw(&path, &text);
-        assert!(read_token_file(&path, utc_now(), host()).unwrap().is_some());
+        assert!(
+            read_token_file(&path, utc_now(), host(), Environment::Production)
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]
@@ -821,7 +1046,12 @@ mod tests {
                 &serde_json::json!({"client_id": CLIENT, "access_token": token,
                     "issued_at": now_text(), "expires_at": "2099-01-01T06:00:00+05:30"}),
             );
-            let err = refused(read_token_file(&path, utc_now(), host()));
+            let err = refused(read_token_file(
+                &path,
+                utc_now(),
+                host(),
+                Environment::Production,
+            ));
             let out = format!("{err} {err:?} {err:#?}");
             assert!(!out.contains("-0001"), "{token:?}: {out}");
             assert!(out.contains(path.to_str().unwrap()), "{out}");
@@ -949,7 +1179,12 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("token.json");
             write_raw(&path, &content);
-            let err = refused(read_token_file(&path, utc_now(), host()));
+            let err = refused(read_token_file(
+                &path,
+                utc_now(),
+                host(),
+                Environment::Production,
+            ));
             let want = format!("the saved login at {} {problem}", path.display());
             assert!(
                 err.to_string().starts_with(&want),
@@ -970,8 +1205,17 @@ mod tests {
                 "issued_at": "2026-11-10T09:05:00+05:30", "expires_at": "2026-11-11T06:00:00+05:30"}),
         );
         let now = ist("2026-11-10T09:00:00+05:30").to_utc();
-        assert!(read_token_file(&path, now, host()).unwrap().is_some());
-        let err = refused(read_token_file(&path, now - TimeDelta::seconds(1), host()));
+        assert!(
+            read_token_file(&path, now, host(), Environment::Production)
+                .unwrap()
+                .is_some()
+        );
+        let err = refused(read_token_file(
+            &path,
+            now - TimeDelta::seconds(1),
+            host(),
+            Environment::Production,
+        ));
         assert!(err.to_string().contains("in the future"), "{err}");
     }
 
@@ -980,7 +1224,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("token.json");
         std::fs::create_dir(&path).unwrap();
-        let err = refused(read_token_file(&path, utc_now(), host()));
+        let err = refused(read_token_file(
+            &path,
+            utc_now(),
+            host(),
+            Environment::Production,
+        ));
         assert!(
             err.to_string().contains("is empty or not a regular file"),
             "{err}"
@@ -994,7 +1243,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("new").join("tradesmart").join("token.json");
         let written = save_login(&path, TOKEN);
-        let got = read_token_file(&path, utc_now(), host()).unwrap().unwrap();
+        let got = read_token_file(&path, utc_now(), host(), Environment::Production)
+            .unwrap()
+            .unwrap();
         assert_eq!(got, written);
         #[cfg(unix)]
         {
@@ -1082,7 +1333,9 @@ mod tests {
         let path = dir.path().join("token.json");
         save_login(&path, "synthetic-old-token");
         save_login(&path, TOKEN);
-        let got = read_token_file(&path, utc_now(), host()).unwrap().unwrap();
+        let got = read_token_file(&path, utc_now(), host(), Environment::Production)
+            .unwrap()
+            .unwrap();
         assert_eq!(got.access_token.expose(), TOKEN);
         assert_only_files(dir.path(), &["token.json"]);
     }
@@ -1094,7 +1347,7 @@ mod tests {
         let issued = ist("2026-11-10T09:15:30.999999+05:30");
         let mut l = login(TOKEN, issued);
         l.client_id = "SYNTHé\"\\".to_owned();
-        write_token_file(&path, &l, host()).unwrap();
+        write_token_file(&path, &l, host(), Environment::Production).unwrap();
         let data = std::fs::read_to_string(&path).unwrap();
         let want = format!(
             "{{\"client_id\": \"SYNTH\\u00e9\\\"\\\\\", \"access_token\": \"{TOKEN}\", \
@@ -1110,7 +1363,7 @@ mod tests {
         let issued = ist("2026-11-10T09:15:30+05:30");
         let mut l = login(TOKEN, issued);
         l.client_id = "S\u{8}\u{c}\u{1}\u{7f}\n\r\t\u{1F600}".to_owned();
-        let data = encode_token_file(&l);
+        let data = encode_token_file(&l, Environment::Production);
         // U+1F600 as its UTF-16 surrogate pair escapes (built in parts, so the source holds no escape sequence of it).
         let want = [
             r#"{"client_id": "S\b\f\u0001\u007f\n\r\t"#,
@@ -1122,8 +1375,8 @@ mod tests {
         ]
         .concat();
         assert!(data.starts_with(&want), "{}\nwant prefix {want}", *data);
-        write_token_file(&path, &l, host()).unwrap();
-        let got = read_token_file(&path, issued.to_utc(), host())
+        write_token_file(&path, &l, host(), Environment::Production).unwrap();
+        let got = read_token_file(&path, issued.to_utc(), host(), Environment::Production)
             .unwrap()
             .unwrap();
         assert_eq!(got.client_id, "S\u{8}\u{c}\u{1}\u{7f}\n\r\t\u{1F600}");
@@ -1144,18 +1397,21 @@ mod tests {
         ] {
             let mut l = login(&token, issued);
             l.client_id = client_id;
-            let data = encode_token_file(&l);
+            let data = encode_token_file(&l, Environment::Production);
             assert!(
-                data.len() <= token_file_capacity(&l),
+                data.len() <= token_file_capacity(&l, Environment::Production),
                 "{} bytes in a buffer of {}",
                 data.len(),
-                token_file_capacity(&l)
+                token_file_capacity(&l, Environment::Production)
             );
         }
         // Without escapes the file is the fixed part plus the values, exactly.
         let l = login(TOKEN, issued);
         let values = CLIENT.len() + TOKEN.len() + 2 * "2026-11-10T09:15:30+05:30".len();
-        assert_eq!(encode_token_file(&l).len(), TOKEN_FILE_FIXED + values);
+        assert_eq!(
+            encode_token_file(&l, Environment::Production).len(),
+            TOKEN_FILE_FIXED + values
+        );
     }
 
     #[test]
@@ -1186,7 +1442,10 @@ mod tests {
             }
             Err(io::Error::other("injected failure"))
         };
-        let payload = encode_token_file(&login(TOKEN, ist("2026-11-10T09:15:30+05:30")));
+        let payload = encode_token_file(
+            &login(TOKEN, ist("2026-11-10T09:15:30+05:30")),
+            Environment::Production,
+        );
         let err = write_private_file(&path, payload.as_bytes(), Some(&hook)).unwrap_err();
         assert_eq!(err.to_string(), "injected failure");
         let temp = seen.into_inner();
@@ -1210,7 +1469,9 @@ mod tests {
         save_login(&path, "synthetic-old-token");
         let hook = |_: &Path| -> io::Result<()> { Err(io::Error::other("injected")) };
         assert!(write_private_file(&path, b"{}", Some(&hook)).is_err());
-        let got = read_token_file(&path, utc_now(), host()).unwrap().unwrap();
+        let got = read_token_file(&path, utc_now(), host(), Environment::Production)
+            .unwrap()
+            .unwrap();
         assert_eq!(got.access_token.expose(), "synthetic-old-token");
         assert_only_files(dir.path(), &["token.json"]);
     }
@@ -1222,7 +1483,7 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("keep"), b"").unwrap();
         let l = login(TOKEN, ist("2026-11-10T09:15:30+05:30"));
-        let err = write_token_file(&path, &l, host()).unwrap_err();
+        let err = write_token_file(&path, &l, host(), Environment::Production).unwrap_err();
         let out = format!("{err} {err:?}");
         assert!(!out.contains(TOKEN), "{out}");
         assert!(out.contains("cannot save the login at"), "{out}");

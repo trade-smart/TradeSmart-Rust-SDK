@@ -158,7 +158,7 @@ pub(super) fn count(file: &str) -> usize {
 }
 
 /// How many `finish` calls a vector file's tests make before it is done (default 1).
-const FINISH_PARTS: &[(&str, usize)] = &[("chain_window.json", 2)];
+const FINISH_PARTS: &[(&str, usize)] = &[("chain_window.json", 4)];
 
 #[derive(Default)]
 struct Record {

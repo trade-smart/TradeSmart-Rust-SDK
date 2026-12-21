@@ -7,7 +7,7 @@
 //!                ModifyOrder, CancelOrder,       (GTT, OCO and iceberg calls are not counted)
 //!                ExitSNOOrder
 //! quotes         GetQuotes, GetQuotesMultiple    100 / 1 s and 1000 / 60 s
-//! tpseries       TPSeries                        100 / 1 s and 1000 / 60 s
+//! tpseries       TPSeries                        100 / 1 s and 500 / 60 s
 //! option_chain   GetOptionChain                  5 / 1 s and 60 / 60 s (fixed: not a setting)
 //! ```
 //!
@@ -166,7 +166,7 @@ impl RateLimiter {
                 RateGroup::TpSeries,
                 false,
                 Window::per_second(100),
-                Window::per_minute(1000),
+                Window::per_minute(500),
             ),
             option_chain: Group::new(
                 RateGroup::OptionChain,
@@ -664,6 +664,28 @@ mod tests {
             "client-side rate limit for quotes (1000 per minute)"
         );
         assert_eq!(err.retry_after, Some(Duration::from_secs(50)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tpseries_allows_500_a_minute() {
+        let limiter = limiter(|c| c.rate_limit_mode = RateLimitMode::Raise);
+        let mut taken = 0;
+        while taken < 500 {
+            for _ in 0..100 {
+                limiter
+                    .acquire(RateGroup::TpSeries, "TPSeries")
+                    .await
+                    .unwrap();
+            }
+            taken += 100;
+            advance(SECOND).await;
+        }
+        let err = refusal(limiter.acquire(RateGroup::TpSeries, "TPSeries").await);
+        assert_eq!(
+            err.api.message,
+            "client-side rate limit for tpseries (500 per minute)"
+        );
+        assert_eq!(err.retry_after, Some(Duration::from_secs(55)));
     }
 
     #[tokio::test(start_paused = true)]
