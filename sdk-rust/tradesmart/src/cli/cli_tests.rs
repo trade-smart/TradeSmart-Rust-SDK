@@ -3232,7 +3232,9 @@ fn the_sandbox_token_path_messages_name_the_sandbox_variable() {
     for (value, unset_home) in [("~/box.json", true), ("a\0b.json", false)] {
         let mut setup = Setup::new();
         if unset_home {
+            // Both: the home folder is HOME, or USERPROFILE under Windows rules.
             setup.env.remove("HOME");
+            setup.env.remove("USERPROFILE");
         }
         setup.env.set("TRADESMART_SANDBOX_TOKEN_FILE", value);
         let ran = setup.run(&["token-path", "--sandbox"]);
